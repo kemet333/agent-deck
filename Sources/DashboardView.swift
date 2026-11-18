@@ -51,7 +51,7 @@ enum DashPane: String, CaseIterable, Identifiable {
         case .alerts: return T.s("Know when your agent is done, and let it keep going.", "Entérate cuando tu agente termine y deja que siga solo.")
         case .packs: return T.s("Ready-made keys for the tools you use.", "Teclas listas para las herramientas que usas.")
         case .team: return T.s("The same keys and words for everyone on your team.", "Las mismas teclas y palabras para todo tu equipo.")
-        case .trading: return T.s("Execute in TradingView with one key: mechanical, not impulsive.", "Ejecuta en TradingView con una tecla: mecánico, no impulsivo.")
+        case .trading: return T.s("Execute in TradingView or Tradovate with one key: mechanical, not impulsive.", "Ejecuta en TradingView o Tradovate con una tecla: mecánico, no impulsivo.")
         case .appearance: return T.s("How the bar looks and where it lives.", "Cómo se ve la barra y dónde vive.")
         case .doctor: return T.s("Everything Agent Bar needs, checked, with the fix.", "Todo lo que necesita Agent Bar, comprobado y con su arreglo.")
         case .pro: return T.s("Your agents keep working without you. €49, once.", "Tus agentes siguen trabajando sin ti. 49 €, una vez.")

@@ -11,7 +11,7 @@ struct GrowthChecks {
         let path = CommandLine.arguments.dropFirst().first ?? "docs/packs/packs.json"
         let data = (try? Data(contentsOf: URL(fileURLWithPath: path))) ?? Data()
         let packs = Gallery.parse(data)
-        check(packs.count == 9, "9 packs en packs.json: \(packs.count)")
+        check(packs.count == 10, "10 packs en packs.json: \(packs.count)")
         check(packs.allSatisfy { $0.es?.keys != nil && $0.pack(spanish: true).valid }, "todos con español")
         check(packs.first { $0.id == "claude-code" }?.pack(spanish: true).keys.first?.text == "haz un plan primero y espera a mi ok", "Claude Code en español")
         check(packs.first { $0.id == "trader-tradingview" }?.keys.allSatisfy { $0.apps == ["com.tradingview.tradingviewapp.desktop"] } == true, "el pack Trader solo en TradingView")

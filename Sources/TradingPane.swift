@@ -12,11 +12,17 @@ struct TradingPane: View {
     @AppStorage("tradeBalance") private var balance = 50_000.0
     @AppStorage("tradePercent") private var percent = 0.5
     @State private var stop = 20.0
+    @AppStorage("tradeGuardOn") private var guardOn = false
+    @AppStorage("tradeGuardMax") private var guardMax = 3
+    @AppStorage("tradeGuardPause") private var guardPause = 5
+    @State private var guardState = Trading.guardState
 
     private var instrument: Trading.Instrument { Trading.instruments.first { $0.symbol == symbol } ?? Trading.instruments[0] }
     private var dollars: Double { riskInPercent ? Trading.risk(percent: percent, of: balance) : risk }
-    private var traderPack: GalleryPack? { GalleryStore.shared.packs.first { $0.id == "trader-tradingview" } ?? GalleryStore.bundled.first { $0.id == "trader-tradingview" } }
+    private func pack(_ id: String) -> GalleryPack? { GalleryStore.shared.packs.first { $0.id == id } ?? GalleryStore.bundled.first { $0.id == id } }
     private var hasPack: Bool { store.keys.contains { $0.apps.contains(Trading.tradingView[0]) } }
+    private var hasTradovate: Bool { store.keys.contains { $0.apps.contains(Trading.tradovateWeb) } }
+    private var today: Trading.GuardState { Trading.today(guardState, now: Date()) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -59,16 +65,50 @@ struct TradingPane: View {
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(hex: 0x32d74b).opacity(0.07)))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(hex: 0x32d74b).opacity(0.2), lineWidth: 0.5))
 
-            // 2. pack
-            DashSection(title: T.s("Keys for TradingView", "Teclas para TradingView"), footer: T.s("They only act with TradingView in front; in any other app they do nothing. Pressing Buy again is how you scale in. Close, reverse and move the stop have no TradingView shortcut: they come with the Tradovate connection.",
-                                                                                                    "Solo actúan con TradingView delante; en otra app no hacen nada. Promediar es pulsar otra vez Compra (o Vende). Cerrar, invertir y mover el stop no tienen atajo en TradingView: llegarán con la conexión a Tradovate.")) {
-                DashRow(title: T.s("Trader pack", "Pack Trader"), detail: T.s("Buy and sell at market or limit with your preset, center the DOM", "Compra y vende a mercado o límite con tu preset, centra el DOM"), symbol: "chart.line.uptrend.xyaxis", divider: false) {
-                    Button(hasPack ? T.s("Added", "Añadido") : T.s("Add…", "Añadir…")) { if let p = traderPack { actions.offerPack(p.pack(spanish: T.es)) } }
-                        .controlSize(.small).disabled(hasPack || traderPack == nil)
+            // 2. el Freno
+            DashSection(title: T.s("Brake", "Freno"), footer: T.s("Counts every buy, sell or reverse key in TradingView or Tradovate. Closing and cancelling always work. The trading day starts at \(Trading.clock(Trading.nextSession(after: Date()))) (18:00 New York).",
+                                                                   "Cuenta cada tecla de comprar, vender o invertir en TradingView o Tradovate. Cerrar y cancelar funcionan siempre. El día de trading empieza a las \(Trading.clock(Trading.nextSession(after: Date()))) (18:00 de Nueva York).")) {
+                DashRow(title: T.s("Brake on", "Freno activo"), detail: T.s("When it says stop, the entry keys do nothing", "Cuando dice basta, las teclas de entrada no hacen nada"), symbol: "hand.raised.fill") {
+                    Toggle("", isOn: $guardOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
+                DashRow(title: T.s("Entries per day", "Entradas al día"), detail: guardMax == 0 ? T.s("No limit", "Sin límite") : T.s("At most \(guardMax)", "Como mucho \(guardMax)"), symbol: "number") {
+                    Stepper("", value: $guardMax, in: 0...20).labelsHidden()
+                }
+                DashRow(title: T.s("Pause between entries", "Pausa entre entradas"), detail: guardPause == 0 ? T.s("None", "Ninguna") : T.s("\(guardPause) min after each entry", "\(guardPause) min tras cada entrada"), symbol: "timer") {
+                    Stepper("", value: $guardPause, in: 0...60).labelsHidden()
+                }
+                DashRow(title: T.s("Today", "Hoy"), detail: today.closed
+                        ? T.s("Day closed: entry keys back at \(Trading.clock(Trading.nextSession(after: Date())))", "Día cerrado: las teclas de entrada vuelven a las \(Trading.clock(Trading.nextSession(after: Date())))")
+                        : (today.count == 1 ? T.s("1 entry", "1 entrada") : T.s("\(today.count) entries", "\(today.count) entradas")) + (guardOn && guardMax > 0 ? T.s(" of \(guardMax)", " de \(guardMax)") : ""),
+                        symbol: "calendar", divider: false) {
+                    Button(T.s("I'm done for today", "He terminado por hoy")) {
+                        Trading.guardState = Trading.closeDay(Trading.guardState, now: Date()); guardState = Trading.guardState; guardOn = true
+                    }.controlSize(.small).disabled(today.closed)
                 }
             }
 
-            // 3. preparar TradingView
+            // 3. packs
+            DashSection(title: T.s("Trading keys", "Teclas de trading"), footer: T.s("They only act with their platform in front; anywhere else they do nothing. Pressing Buy again is how you scale in. TradingView has no shortcut to close, reverse or cancel; Tradovate does.",
+                                                                                         "Solo actúan con su plataforma delante; en otro sitio no hacen nada. Promediar es pulsar otra vez Compra (o Vende). TradingView no tiene atajo para cerrar, invertir ni cancelar; Tradovate sí.")) {
+                DashRow(title: "TradingView", detail: T.s("Buy and sell at market or limit with your preset, center the DOM", "Compra y vende a mercado o límite con tu preset, centra el DOM"), symbol: "chart.line.uptrend.xyaxis") {
+                    Button(hasPack ? T.s("Added", "Añadido") : T.s("Add…", "Añadir…")) { if let p = pack("trader-tradingview") { actions.offerPack(p.pack(spanish: T.es)) } }
+                        .controlSize(.small).disabled(hasPack || pack("trader-tradingview") == nil)
+                }
+                DashRow(title: T.s("Tradovate (web)", "Tradovate (web)"), detail: T.s("Buy, sell, reverse, close and cancel, in the browser tab where Tradovate is open", "Compra, vende, invierte, cierra y cancela, en la pestaña del navegador con Tradovate"), symbol: "arrow.left.arrow.right", divider: false) {
+                    Button(hasTradovate ? T.s("Added", "Añadido") : T.s("Add…", "Añadir…")) { if let p = pack("trader-tradovate") { actions.offerPack(p.pack(spanish: T.es)) } }
+                        .controlSize(.small).disabled(hasTradovate || pack("trader-tradovate") == nil)
+                }
+            }
+
+            // 4. preparar Tradovate
+            DashSection(title: T.s("Set up Tradovate once", "Prepara Tradovate una vez"), footer: T.s("Agent Bar only presses Tradovate's own hotkeys, and only when the front browser window is Tradovate. Try it on a demo account first.",
+                                                                                                   "Agent Bar solo pulsa los atajos de Tradovate, y solo si la ventana del navegador de delante es Tradovate. Pruébalo primero en una cuenta demo.")) {
+                step(1, T.s("Open Tradovate in your browser (trader.tradovate.com) and go to Settings → Hotkeys.", "Abre Tradovate en el navegador (trader.tradovate.com) y entra en Ajustes → Hotkeys."))
+                step(2, T.s("Assign ⇧B to buy at market and ⇧S to sell at market, with the quantity from the calculator above.", "Pon ⇧B a comprar a mercado y ⇧S a vender a mercado, con la cantidad de la calculadora de arriba."))
+                step(3, T.s("Assign ⇧R to reverse, ⇧X to exit the position and ⇧C to cancel all orders.", "Pon ⇧R a invertir, ⇧X a salir de la posición y ⇧C a cancelar todas las órdenes."), divider: false)
+            }
+
+            // 5. preparar TradingView
             DashSection(title: T.s("Set up TradingView once", "Prepara TradingView una vez"), footer: T.s("Try it on a demo account first. Agent Bar only presses TradingView's own shortcuts: the order, its size and its brackets are TradingView's.",
                                                                                                          "Pruébalo primero en una cuenta demo. Agent Bar solo pulsa los atajos de TradingView: la orden, su tamaño y sus brackets son los de TradingView.")) {
                 step(1, T.s("Connect your broker (Tradovate) in TradingView's Trading Panel.", "Conecta tu bróker (Tradovate) en el panel de Trading de TradingView."))
@@ -77,7 +117,8 @@ struct TradingPane: View {
                 step(4, T.s("Choose «Place orders without confirmation» to fire with one key, or keep confirmation while you learn.", "Elige «Colocar órdenes sin confirmación» para disparar con una tecla, o deja la confirmación mientras aprendes."), divider: false)
             }
         }
-        .onAppear { GalleryStore.shared.refresh() }
+        .onAppear { GalleryStore.shared.refresh(); guardState = Trading.guardState }
+        .onChange(of: store.tradeGuardTick) { _, _ in guardState = Trading.guardState }
     }
 
     private func field(_ v: Binding<Double>, width: CGFloat) -> some View {

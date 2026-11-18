@@ -27,7 +27,7 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$voice_test_
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$voice_test_dir/modules" \
  "$project_dir/Sources/Strings.swift" "$project_dir/Sources/AgentAwake.swift" "$project_dir/Tests/AwakeChecks.swift" -o "$voice_test_dir/awake-checks"
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$voice_test_dir/modules" \
- "$project_dir/Sources/Strings.swift" "$project_dir/Sources/Keys.swift" "$project_dir/Sources/Autopilot.swift" "$project_dir/Sources/Trading.swift" "$project_dir/Tests/TradingChecks.swift" -o "$voice_test_dir/trading-checks"
+ "$project_dir/Sources/Strings.swift" "$project_dir/Sources/Keys.swift" "$project_dir/Sources/Autopilot.swift" "$project_dir/Sources/Trading.swift" "$project_dir/Sources/DeskKey.swift" "$project_dir/Tests/TradingChecks.swift" -o "$voice_test_dir/trading-checks"
 "$voice_test_dir/trading-checks"
 "$voice_test_dir/awake-checks"
 "$voice_test_dir/doctor-checks"

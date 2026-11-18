@@ -254,6 +254,9 @@ final class DeskStore: ObservableObject {
         }
     }
 
+    /// Sube con cada entrada que deja pasar el Freno: Ajustes → Trading lo usa para refrescar la cuenta de hoy.
+    @Published var tradeGuardTick = 0
+
     func press(_ key: DeskKey) {
         DeskStore.haptic()
         lastPressedId = key.id
@@ -298,11 +301,21 @@ final class DeskStore: ObservableObject {
         if let combo = step.press {
             let pressIt = { [weak self] in
                 guard let self else { return }
-                let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
-                if !apps.isEmpty && !apps.contains(front) {
+                let frontApp = NSWorkspace.shared.frontmostApplication
+                let front = frontApp?.bundleIdentifier ?? ""
+                // una web («web:tradovate»): el título de la ventana de delante tiene que nombrarla
+                let title = AppRule.browsers.contains(front) && apps.contains(where: AppRule.isSite) ? frontApp.flatMap { Sender.frontDocument($0.processIdentifier) } : nil
+                if !AppRule.allows(apps, bundle: front, title: title) {
                     self.flashNote(T.s("Not pressed: \(combo.label) only works with its app in front", "No se ha pulsado: \(combo.label) solo va con su app delante"), for: 3); return
                 }
                 guard Sender.accessibilityGranted(prompt: true) else { return }
+                // el Freno (0.24): las entradas en TradingView o Tradovate cuentan y, si toca, no salen. Cerrar y cancelar, nunca.
+                if Trading.isEntry(combo), apps.contains(where: Trading.entryApps.contains) {
+                    switch Trading.check(Trading.guardSettings, Trading.guardState, now: Date()) {
+                    case .stop(let why): DeskStore.haptic(.levelChange); self.flashNote(why, for: 4); return
+                    case .go(let st): Trading.guardState = st; self.tradeGuardTick += 1
+                    }
+                }
                 Sender.tap(CGKeyCode(combo.key), flags: CGEventFlags(rawValue: combo.flags))
                 let f = DateFormatter(); f.dateFormat = "HH:mm"; self.lastSent = "\(f.string(from: Date())) · \(combo.label)"
                 if steps.count == 1 { self.markDone() }

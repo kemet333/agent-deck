@@ -107,6 +107,111 @@
       }
     },
     {
+      "id": "trader-tradovate",
+      "name": "Trader · Tradovate",
+      "by": "PROMPTED",
+      "tool": "Tradovate",
+      "about": "Buy, sell, reverse, close and cancel with one key on Tradovate's web platform. Set the same hotkeys once in Tradovate.",
+      "keys": [
+        {
+          "label": "Buy market",
+          "text": "{press ⇧B}",
+          "icon": "arrow.up.circle.fill",
+          "enter": false,
+          "apps": [
+            "web:tradovate"
+          ]
+        },
+        {
+          "label": "Sell market",
+          "text": "{press ⇧S}",
+          "icon": "arrow.down.circle.fill",
+          "enter": false,
+          "apps": [
+            "web:tradovate"
+          ]
+        },
+        {
+          "label": "Reverse",
+          "text": "{press ⇧R}",
+          "icon": "arrow.left.arrow.right.circle.fill",
+          "enter": false,
+          "apps": [
+            "web:tradovate"
+          ]
+        },
+        {
+          "label": "Close position",
+          "text": "{press ⇧X}",
+          "icon": "xmark.circle.fill",
+          "enter": false,
+          "apps": [
+            "web:tradovate"
+          ]
+        },
+        {
+          "label": "Cancel orders",
+          "text": "{press ⇧C}",
+          "icon": "trash.circle.fill",
+          "enter": false,
+          "apps": [
+            "web:tradovate"
+          ]
+        }
+      ],
+      "es": {
+        "name": "Trader · Tradovate",
+        "about": "Compra, vende, invierte, cierra y cancela con una tecla en la plataforma web de Tradovate. Pon una vez los mismos atajos en Tradovate.",
+        "keys": [
+          {
+            "label": "Compra mercado",
+            "text": "{pulsa ⇧B}",
+            "icon": "arrow.up.circle.fill",
+            "enter": false,
+            "apps": [
+              "web:tradovate"
+            ]
+          },
+          {
+            "label": "Vende mercado",
+            "text": "{pulsa ⇧S}",
+            "icon": "arrow.down.circle.fill",
+            "enter": false,
+            "apps": [
+              "web:tradovate"
+            ]
+          },
+          {
+            "label": "Invertir",
+            "text": "{pulsa ⇧R}",
+            "icon": "arrow.left.arrow.right.circle.fill",
+            "enter": false,
+            "apps": [
+              "web:tradovate"
+            ]
+          },
+          {
+            "label": "Cerrar posición",
+            "text": "{pulsa ⇧X}",
+            "icon": "xmark.circle.fill",
+            "enter": false,
+            "apps": [
+              "web:tradovate"
+            ]
+          },
+          {
+            "label": "Cancelar órdenes",
+            "text": "{pulsa ⇧C}",
+            "icon": "trash.circle.fill",
+            "enter": false,
+            "apps": [
+              "web:tradovate"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "claude-code",
       "name": "Claude Code",
       "by": "PROMPTED",

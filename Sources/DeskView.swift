@@ -1009,6 +1009,7 @@ struct KeyEditor: View {
         return (chosen + running).filter { seen.insert($0).inserted }.sorted { appName($0).localizedCaseInsensitiveCompare(appName($1)) == .orderedAscending }
     }
     static func appName(_ bundle: String) -> String {
+        if let site = AppRule.name(bundle) { return site }
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) { return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "") }
         return bundle
     }

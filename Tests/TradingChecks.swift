@@ -38,6 +38,42 @@ struct TradingChecks {
         check(Trading.risk(percent: 0.5, of: 50_000) == 250, "0,5 % de 50.000 = 250")
         check(Trading.instruments.first { $0.symbol == "CL" }?.tickValue == 10 && Trading.instruments.first { $0.symbol == "MES" }?.tickValue == 1.25, "valor del tick")
 
+        // Freno (0.24): qué cuenta como entrada
+        let combo = { (r: String) in KeyText.combo(r)! }
+        check(Trading.isEntry(combo("⇧B")) && Trading.isEntry(combo("⇧S")) && Trading.isEntry(combo("⇧⌥B")) && Trading.isEntry(combo("⇧R")), "comprar, vender, a límite e invertir son entradas")
+        check(!Trading.isEntry(combo("⇧X")) && !Trading.isEntry(combo("⇧C")) && !Trading.isEntry(combo("⇧⌥C")), "cerrar, cancelar y centrar el DOM nunca")
+        check(!Trading.isEntry(combo("cmd+b")) && !Trading.isEntry(combo("b")) && !Trading.isEntry(combo("⇧⌥R")), "sin ⇧, o con ⌘, no es una entrada")
+
+        // la web: Tradovate solo si la ventana de delante lo nombra
+        let web = [Trading.tradovateWeb]
+        check(AppRule.allows(web, bundle: "com.apple.Safari", title: "Tradovate Trader"), "Safari con Tradovate delante")
+        check(!AppRule.allows(web, bundle: "com.apple.Safari", title: "YouTube") && !AppRule.allows(web, bundle: "com.apple.Safari", title: nil), "Safari con otra pestaña, no")
+        check(!AppRule.allows(web, bundle: "com.apple.TextEdit", title: "Tradovate notes"), "fuera de un navegador, no")
+        check(AppRule.shows(web, in: "com.google.Chrome") && !AppRule.shows(Trading.tradingView, in: "com.google.Chrome"), "se ve en el navegador; la de TradingView, no")
+        check(AppRule.allows(Trading.tradingView, bundle: Trading.tradingView[0], title: nil) && AppRule.allows([], bundle: "x", title: nil), "la app exacta y «todas»")
+        check(AppRule.name(Trading.tradovateWeb) == "Tradovate (web)", "nombre de la web")
+
+        // el día de trading empieza a las 18:00 de Nueva York
+        let iso = ISO8601DateFormatter()
+        let before = iso.date(from: "2026-11-18T17:59:00-05:00")!, after = iso.date(from: "2026-11-18T18:00:00-05:00")!
+        check(Trading.tradingDay(before) == "2026-11-18" && Trading.tradingDay(after) == "2026-11-19", "cambio de día a las 18:00 NY: \(Trading.tradingDay(before)) \(Trading.tradingDay(after))")
+        check(Trading.nextSession(after: before) == after && Trading.nextSession(after: after) == after.addingTimeInterval(86_400), "próxima sesión")
+
+        // máximo, pausa, cerrar el día
+        let on = Trading.GuardSettings(on: true, maxEntries: 2, pauseMinutes: 5)
+        let t0 = iso.date(from: "2026-11-18T09:30:00-05:00")!
+        guard case .go(let s1) = Trading.check(on, Trading.GuardState(), now: t0), s1.count == 1 else { check(false, "la primera entrada pasa"); exit(1) }
+        if case .stop(let why) = Trading.check(on, s1, now: t0.addingTimeInterval(60)) { check(why.contains("4:00"), "pausa: quedan 4:00 → \(why)") } else { check(false, "la pausa frena") }
+        guard case .go(let s2) = Trading.check(on, s1, now: t0.addingTimeInterval(301)), s2.count == 2 else { check(false, "pasada la pausa, pasa"); exit(1) }
+        if case .stop(let why) = Trading.check(on, s2, now: t0.addingTimeInterval(1_000)) { check(why.contains("2"), "máximo de 2 → \(why)") } else { check(false, "el máximo frena") }
+        if case .go(let s3) = Trading.check(on, s2, now: t0.addingTimeInterval(86_400)) { check(s3.count == 1, "al día siguiente se empieza de cero") } else { check(false, "al día siguiente pasa") }
+        let closed = Trading.closeDay(s1, now: t0)
+        if case .stop = Trading.check(on, closed, now: t0.addingTimeInterval(3_600)) {} else { check(false, "con el día cerrado no pasa") }
+        if case .go = Trading.check(on, closed, now: after.addingTimeInterval(60)) {} else { check(false, "el día cerrado se abre a las 18:00 NY") }
+        let off = Trading.GuardSettings(on: false, maxEntries: 1, pauseMinutes: 5)
+        if case .go(let c) = Trading.check(off, s2, now: t0.addingTimeInterval(400)) { check(c.count == 3, "apagado solo cuenta") } else { check(false, "apagado no frena") }
+        check(Trading.today(s2, now: t0.addingTimeInterval(86_400)).count == 0, "lo de hoy de otro día es cero")
+
         if failures > 0 { print("TRADING_FAIL \(failures)"); exit(1) }
         print("TRADING_OK")
     }
