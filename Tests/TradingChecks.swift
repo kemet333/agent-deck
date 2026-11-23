@@ -74,6 +74,26 @@ struct TradingChecks {
         if case .go(let c) = Trading.check(off, s2, now: t0.addingTimeInterval(400)) { check(c.count == 3, "apagado solo cuenta") } else { check(false, "apagado no frena") }
         check(Trading.today(s2, now: t0.addingTimeInterval(86_400)).count == 0, "lo de hoy de otro día es cero")
 
+        // orden por riesgo (0.24)
+        check(KeyText.steps("{orden compra}").first?.order == .buy && KeyText.steps("{order sell}").first?.order == .sell, "{orden compra} / {order sell}")
+        check(KeyText.steps("hola\n{orden vende}").map { $0.order?.rawValue ?? $0.text } == ["hola", "sell"], "orden tras texto")
+        check(KeyText.preview("{orden compra}").lowercased().contains("riesgo") || KeyText.preview("{orden compra}").lowercased().contains("risk"), "vista previa de la orden")
+        for (raw, sym) in [("MNQZ6", "MNQ"), ("MNQZ2026", "MNQ"), ("MNQ1!", "MNQ"), ("CME_MINI:ESH7", "ES"), ("M2KZ6", "M2K"), ("MYMH27", "MYM"), ("CLF7", "CL"), ("MGCG6", "MGC")] {
+            check(Trading.instrument(ticketSymbol: raw)?.symbol == sym, "símbolo \(raw) → \(sym): \(Trading.instrument(ticketSymbol: raw)?.symbol ?? "nil")")
+        }
+        check(Trading.instrument(ticketSymbol: "AAPL") == nil && Trading.instrument(ticketSymbol: "Indices Triad") == nil, "lo que no es un futuro de la lista, nada")
+        let pl = Trading.orderPlan(risk: 200, stopPoints: 20, rr: 2, instrument: mnq)
+        check(pl == Trading.OrderPlan(contracts: 5, stopTicks: 80, targetTicks: 160, risk: 200), "MNQ 200 $ / 20 pt / 2R: \(String(describing: pl))")
+        check(Trading.orderPlan(risk: 200, stopPoints: 20, rr: 0, instrument: mnq)?.targetTicks == 0, "sin objetivo")
+        check(Trading.orderPlan(risk: 300, stopPoints: 20, rr: 2, instrument: nq) == nil, "0 contratos: no hay orden")
+        check(Trading.ticks("72 ticks") == 72 && Trading.ticks("−120 ticks") == 120 && Trading.ticks("26.714,75") == nil, "leer ticks")
+        check(Trading.submitMatches("Comprar 5 MNQZ6 MERCADO", side: .buy, contracts: 5), "botón final correcto")
+        check(!Trading.submitMatches("Comprar 1 MNQZ6 MERCADO", side: .buy, contracts: 5), "otra cantidad: no")
+        check(!Trading.submitMatches("Vender 5 MNQZ6 MERCADO", side: .buy, contracts: 5), "otro lado: no")
+        check(!Trading.submitMatches("Comprar 5 MNQZ6 LIMITADA", side: .buy, contracts: 5), "no a mercado: no")
+        check(!Trading.submitMatches("Comprar 15 MNQZ6 MERCADO", side: .buy, contracts: 5), "15 no es 5")
+        check(Trading.submitMatches("Sell 3 MNQZ6 MARKET", side: .sell, contracts: 3), "en inglés")
+
         if failures > 0 { print("TRADING_FAIL \(failures)"); exit(1) }
         print("TRADING_OK")
     }

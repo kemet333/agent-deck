@@ -114,6 +114,41 @@ enum Trading {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "tradeGuardState") }
     }
 
+    // MARK: Orden por riesgo en TradingView (0.24)
+    /// El símbolo del ticket («MNQZ6», «MNQZ2026», «MNQ1!», «CME_MINI:MNQZ2026») → el instrumento.
+    static func instrument(ticketSymbol raw: String) -> Instrument? {
+        var s = raw.uppercased().trimmingCharacters(in: .whitespaces)
+        if let colon = s.lastIndex(of: ":") { s = String(s[s.index(after: colon)...]) }
+        if s.hasSuffix("!") { s = String(s.dropLast()).replacingOccurrences(of: #"\d+$"#, with: "", options: .regularExpression) }
+        else if let r = s.range(of: #"[FGHJKMNQUVXZ]\d{1,4}$"#, options: .regularExpression) { s = String(s[..<r.lowerBound]) }
+        return instruments.first { $0.symbol == s }
+    }
+    struct OrderPlan: Equatable { let contracts: Int; let stopTicks: Int; let targetTicks: Int; let risk: Double }
+    /// Contratos por riesgo y stop, y el objetivo a `rr` veces el riesgo (0 = sin objetivo).
+    static func orderPlan(risk: Double, stopPoints: Double, rr: Double, instrument: Instrument) -> OrderPlan? {
+        guard let s = size(risk: risk, stopPoints: stopPoints, instrument: instrument), s.contracts > 0 else { return nil }
+        return OrderPlan(contracts: s.contracts, stopTicks: s.stopTicks, targetTicks: rr > 0 ? Int((Double(s.stopTicks) * rr).rounded()) : 0, risk: s.realRisk)
+    }
+    /// «72 ticks» / «−120 ticks» → 72 / 120.
+    static func ticks(_ label: String) -> Int? {
+        guard label.lowercased().contains("tick") else { return nil }
+        let digits = label.filter(\.isNumber)
+        return Int(digits)
+    }
+    /// El botón final dice lo que vamos a mandar: «Comprar 5 MNQZ6 MERCADO» / «Sell 3 MNQZ6 MARKET».
+    static func submitMatches(_ title: String, side: KeyText.OrderSide, contracts: Int) -> Bool {
+        let t = " " + title.lowercased().replacingOccurrences(of: "\u{00a0}", with: " ") + " "
+        let sideOK = side == .buy ? (t.contains(" comprar ") || t.contains(" buy ")) : (t.contains(" vender ") || t.contains(" sell "))
+        return sideOK && t.contains(" \(contracts) ") && (t.contains("mercado") || t.contains("market"))
+    }
+    struct OrderSettings: Equatable { var risk: Double; var stopPoints: Double; var rr: Double; var sendAlone: Bool }
+    static var orderSettings: OrderSettings {
+        let d = UserDefaults.standard
+        let num = { (k: String, def: Double) in d.object(forKey: k) as? Double ?? def }
+        let risk = d.bool(forKey: "tradeRiskMode") ? Trading.risk(percent: num("tradePercent", 0.5), of: num("tradeBalance", 50_000)) : num("tradeRisk", 200)
+        return OrderSettings(risk: risk, stopPoints: num("tradeStop", 20), rr: num("tradeRR", 2), sendAlone: d.bool(forKey: "tradeSendAlone"))
+    }
+
     /// «12,5 $» / «$12.50».
     static func money(_ v: Double) -> String {
         let f = NumberFormatter(); f.numberStyle = .currency; f.currencyCode = "USD"; f.maximumFractionDigits = v.rounded() == v ? 0 : 2

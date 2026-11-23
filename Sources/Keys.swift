@@ -47,7 +47,9 @@ enum KeyText {
 
     /// Una combinación de teclas que se pulsa en vez de escribir (0.21, Agent Bar para traders): «{pulsa ⇧B}».
     struct Combo: Equatable { var key: UInt16; var flags: UInt64; var label: String }
-    struct Step: Equatable { var text: String; var wait: Double; var press: Combo? = nil }
+    /// Una orden por riesgo en TradingView (0.24): «{orden compra}» / «{order sell}».
+    enum OrderSide: String, Equatable { case buy, sell }
+    struct Step: Equatable { var text: String; var wait: Double; var press: Combo? = nil; var order: OrderSide? = nil }
 
     static let shiftBit: UInt64 = 0x20000, controlBit: UInt64 = 0x40000, optionBit: UInt64 = 0x80000, commandBit: UInt64 = 0x100000
     /// Teclas por su posición (las letras están en el mismo sitio en el teclado español que en el inglés).
@@ -84,6 +86,15 @@ enum KeyText {
         for p in ["pulsa ", "press "] where key(Substring(inner)).hasPrefix(p) { return combo(String(inner.dropFirst(p.count))) }
         return nil
     }
+    /// «{orden compra}» / «{orden vende}» / «{order buy}» / «{order sell}» en una línea sola.
+    static func orderSide(_ line: String) -> OrderSide? {
+        let k = key(Substring(line.trimmingCharacters(in: .whitespaces)))
+        switch k {
+        case "{orden compra}", "{order buy}", "{orden comprar}": return .buy
+        case "{orden vende}", "{order sell}", "{orden vender}": return .sell
+        default: return nil
+        }
+    }
     /// Los pasos de una tecla en cadena. Sin «---», un solo paso.
     static func steps(_ text: String) -> [Step] {
         var steps: [Step] = [], current: [String] = [], wait = 0.0
@@ -95,6 +106,10 @@ enum KeyText {
         for line in text.components(separatedBy: "\n") {
             let l = line.trimmingCharacters(in: .whitespaces)
             if l == "---" { flush(); continue }
+            if let side = orderSide(l) {
+                if !current.joined().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { flush() }
+                steps.append(Step(text: "", wait: wait, order: side)); wait = 0; continue
+            }
             if let c = pressCombo(l) {
                 if !current.joined().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { flush() }
                 steps.append(Step(text: "", wait: wait, press: c)); wait = 0; continue
@@ -118,7 +133,11 @@ enum KeyText {
     /// Un resumen corto para la lista de teclas: «3 pasos» o el texto.
     static func preview(_ text: String) -> String {
         let s = steps(text)
-        let shown = s.map { $0.press.map { T.s("press ", "pulsa ") + $0.label } ?? String($0.text.prefix(24)) }
+        let shown = s.map { st -> String in
+            if let o = st.order { return o == .buy ? T.s("buy by risk", "compra por riesgo") : T.s("sell by risk", "vende por riesgo") }
+            return st.press.map { T.s("press ", "pulsa ") + $0.label } ?? String(st.text.prefix(24))
+        }
+        if s.count == 1, let o = s.first?.order { return o == .buy ? T.s("Buys at market by your risk", "Compra a mercado por tu riesgo") : T.s("Sells at market by your risk", "Vende a mercado por tu riesgo") }
         if s.count == 1, let c = s.first?.press { return T.s("Presses ", "Pulsa ") + c.label }
         return s.count > 1 ? T.s("\(s.count) steps: ", "\(s.count) pasos: ") + shown.joined(separator: " → ") : text
     }

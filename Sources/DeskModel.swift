@@ -297,6 +297,36 @@ final class DeskStore: ObservableObject {
     }
     private func sendSteps(_ steps: [KeyText.Step], enter: Bool, apps: [String] = []) {
         guard let step = steps.first else { return }
+        // una orden por riesgo en TradingView (0.24): rellena el ticket y, si está activado «Enviar sola», la manda
+        if let side = step.order {
+            let go = { [weak self] in
+                guard let self else { return }
+                guard Sender.accessibilityGranted(prompt: true) else { return }
+                let settings = Trading.orderSettings
+                if settings.sendAlone, case .stop(let why) = Trading.check(Trading.guardSettings, Trading.guardState, now: Date()) {
+                    DeskStore.haptic(.levelChange); self.flashNote(why, for: 4); return
+                }
+                self.flashNote(T.s("Preparing the order…", "Preparando la orden…"), for: 2)
+                Task { @MainActor [weak self] in
+                    do {
+                        let r = try await TradingTicket.run(side: side, settings: settings, send: settings.sendAlone)
+                        let what = (side == .buy ? T.s("Buy", "Compra") : T.s("Sell", "Venta")) + " \(r.plan.contracts) \(r.symbol) · SL \(r.plan.stopTicks) ticks" + (r.plan.targetTicks > 0 ? " · TP \(r.plan.targetTicks) ticks" : "")
+                        if r.sent {
+                            if case .go(let st) = Trading.check(Trading.guardSettings, Trading.guardState, now: Date()) { Trading.guardState = st; self?.tradeGuardTick += 1 }
+                            self?.flashNote(T.s("Sent: ", "Enviada: ") + what, for: 5)
+                        } else {
+                            self?.flashNote(T.s("Ready, check it and press the button: ", "Lista, revísala y pulsa el botón: ") + what, for: 6)
+                        }
+                        let f = DateFormatter(); f.dateFormat = "HH:mm"; self?.lastSent = "\(f.string(from: Date())) · \(what)"
+                        if steps.count > 1 { self?.sendSteps(Array(steps.dropFirst()), enter: enter, apps: apps) } else { self?.markDone() }
+                    } catch let e as TradingTicket.Failure {
+                        DeskStore.haptic(.levelChange); self?.flashNote(T.s("Not sent: ", "No enviada: ") + e.message, for: 5)
+                    } catch {}
+                }
+            }
+            if step.wait > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + step.wait, execute: go) } else { go() }
+            return
+        }
         // una combinación («{pulsa ⇧B}», el pack Trader): se pulsa solo si la app de la tecla sigue delante, nunca en otra
         if let combo = step.press {
             let pressIt = { [weak self] in

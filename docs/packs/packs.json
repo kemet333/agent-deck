@@ -6,8 +6,26 @@
       "name": "Trader · TradingView",
       "by": "PROMPTED",
       "tool": "TradingView",
-      "about": "Buy, sell and scale in with one key, using your TradingView order preset (size, stop, target). Only with TradingView in front.",
+      "about": "One key: market order sized by your risk, with stop and target, in TradingView. Plus buy, sell and scale in with your preset.",
       "keys": [
+        {
+          "label": "Buy by risk",
+          "text": "{order buy}",
+          "icon": "bolt.circle.fill",
+          "enter": false,
+          "apps": [
+            "com.tradingview.tradingviewapp.desktop"
+          ]
+        },
+        {
+          "label": "Sell by risk",
+          "text": "{order sell}",
+          "icon": "bolt.horizontal.circle.fill",
+          "enter": false,
+          "apps": [
+            "com.tradingview.tradingviewapp.desktop"
+          ]
+        },
         {
           "label": "Buy market",
           "text": "{press ⇧B}",
@@ -56,8 +74,26 @@
       ],
       "es": {
         "name": "Trader · TradingView",
-        "about": "Compra, vende y promedia con una tecla, con tu preset de orden de TradingView (tamaño, stop y objetivo). Solo con TradingView delante.",
+        "about": "Una tecla: orden a mercado con el tamaño según tu riesgo, con stop y objetivo, en TradingView. Y compra, vende y promedia con tu preset.",
         "keys": [
+          {
+            "label": "Compra por riesgo",
+            "text": "{orden compra}",
+            "icon": "bolt.circle.fill",
+            "enter": false,
+            "apps": [
+              "com.tradingview.tradingviewapp.desktop"
+            ]
+          },
+          {
+            "label": "Vende por riesgo",
+            "text": "{orden vende}",
+            "icon": "bolt.horizontal.circle.fill",
+            "enter": false,
+            "apps": [
+              "com.tradingview.tradingviewapp.desktop"
+            ]
+          },
           {
             "label": "Compra mercado",
             "text": "{pulsa ⇧B}",
