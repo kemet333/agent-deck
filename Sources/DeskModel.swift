@@ -274,6 +274,37 @@ final class DeskStore: ObservableObject {
         type(key.hold, enter: key.sendEnter, apps: key.apps)
     }
 
+    /// Una orden por riesgo en el ticket de TradingView (la tecla o la voz). El Freno manda antes de tocar nada y cuenta solo si se envía.
+    func runOrder(_ side: KeyText.OrderSide, settings: Trading.OrderSettings, done: (() -> Void)? = nil) {
+        guard Sender.accessibilityGranted(prompt: true) else { return }
+        if settings.sendAlone, case .stop(let why) = Trading.check(Trading.guardSettings, Trading.guardState, now: Date()) {
+            DeskStore.haptic(.levelChange); flashNote(why, for: 4); return
+        }
+        flashNote(T.s("Preparing the order…", "Preparando la orden…"), for: 2)
+        Task { @MainActor [weak self] in
+            do {
+                let r = try await TradingTicket.run(side: side, settings: settings, send: settings.sendAlone)
+                let what = (side == .buy ? T.s("Buy", "Compra") : T.s("Sell", "Venta")) + " \(r.plan.contracts) \(r.symbol) · SL \(r.plan.stopTicks) ticks" + (r.plan.targetTicks > 0 ? " · TP \(r.plan.targetTicks) ticks" : "")
+                if r.sent {
+                    if case .go(let st) = Trading.check(Trading.guardSettings, Trading.guardState, now: Date()) { Trading.guardState = st; self?.tradeGuardTick += 1 }
+                    self?.flashNote(T.s("Sent: ", "Enviada: ") + what, for: 5)
+                } else {
+                    self?.flashNote(T.s("Ready, check it and press the button: ", "Lista, revísala y pulsa el botón: ") + what, for: 6)
+                }
+                let f = DateFormatter(); f.dateFormat = "HH:mm"; self?.lastSent = "\(f.string(from: Date())) · \(what)"
+                done?()
+            } catch let e as TradingTicket.Failure {
+                DeskStore.haptic(.levelChange); self?.flashNote(T.s("Not sent: ", "No enviada: ") + e.message, for: 5)
+            } catch {}
+        }
+    }
+    /// «Compra con stop de 18» dictado con TradingView delante: la orden por riesgo con ese stop, sin escribir nada.
+    func routeTrade(_ text: String) -> Bool {
+        guard Trading.tradingView.contains(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""), let cmd = Trading.tradeCommand(text) else { return false }
+        runOrder(cmd.side, settings: Trading.applying(cmd, to: Trading.orderSettings))
+        return true
+    }
+
     /// Escribe lo de una tecla: rellena sus variables y manda sus pasos uno tras otro.
     func type(_ raw: String, enter: Bool, apps: [String] = []) {
         let needs = KeyText.uses(raw)
@@ -299,29 +330,9 @@ final class DeskStore: ObservableObject {
         guard let step = steps.first else { return }
         // una orden por riesgo en TradingView (0.24): rellena el ticket y, si está activado «Enviar sola», la manda
         if let side = step.order {
-            let go = { [weak self] in
-                guard let self else { return }
-                guard Sender.accessibilityGranted(prompt: true) else { return }
-                let settings = Trading.orderSettings
-                if settings.sendAlone, case .stop(let why) = Trading.check(Trading.guardSettings, Trading.guardState, now: Date()) {
-                    DeskStore.haptic(.levelChange); self.flashNote(why, for: 4); return
-                }
-                self.flashNote(T.s("Preparing the order…", "Preparando la orden…"), for: 2)
-                Task { @MainActor [weak self] in
-                    do {
-                        let r = try await TradingTicket.run(side: side, settings: settings, send: settings.sendAlone)
-                        let what = (side == .buy ? T.s("Buy", "Compra") : T.s("Sell", "Venta")) + " \(r.plan.contracts) \(r.symbol) · SL \(r.plan.stopTicks) ticks" + (r.plan.targetTicks > 0 ? " · TP \(r.plan.targetTicks) ticks" : "")
-                        if r.sent {
-                            if case .go(let st) = Trading.check(Trading.guardSettings, Trading.guardState, now: Date()) { Trading.guardState = st; self?.tradeGuardTick += 1 }
-                            self?.flashNote(T.s("Sent: ", "Enviada: ") + what, for: 5)
-                        } else {
-                            self?.flashNote(T.s("Ready, check it and press the button: ", "Lista, revísala y pulsa el botón: ") + what, for: 6)
-                        }
-                        let f = DateFormatter(); f.dateFormat = "HH:mm"; self?.lastSent = "\(f.string(from: Date())) · \(what)"
-                        if steps.count > 1 { self?.sendSteps(Array(steps.dropFirst()), enter: enter, apps: apps) } else { self?.markDone() }
-                    } catch let e as TradingTicket.Failure {
-                        DeskStore.haptic(.levelChange); self?.flashNote(T.s("Not sent: ", "No enviada: ") + e.message, for: 5)
-                    } catch {}
+            let go: () -> Void = { [weak self] in
+                self?.runOrder(side, settings: Trading.orderSettings) { [weak self] in
+                    if steps.count > 1 { self?.sendSteps(Array(steps.dropFirst()), enter: enter, apps: apps) } else { self?.markDone() }
                 }
             }
             if step.wait > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + step.wait, execute: go) } else { go() }
@@ -736,6 +747,7 @@ final class DeskStore: ObservableObject {
     /// Lo dictado con Fn que va a un agente de la barra: «dile al de Kemet que siga», o «permítelo» con un permiso esperando.
     /// Solo si de verdad hay un agente que encaje; si no, se escribe como siempre.
     func routeToAgent(_ text: String) -> Bool {
+        if routeTrade(text) { return true }
         if queueForAgent(text) { return true }
         let waiting = alerts.filter { $0.waiting }
         guard !waiting.isEmpty else { return false }

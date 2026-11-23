@@ -141,6 +141,58 @@ enum Trading {
         let sideOK = side == .buy ? (t.contains(" comprar ") || t.contains(" buy ")) : (t.contains(" vender ") || t.contains(" sell "))
         return sideOK && t.contains(" \(contracts) ") && (t.contains("mercado") || t.contains("market"))
     }
+    /// Una orden dicha con TradingView delante (0.24): «compra con stop de 18», «vende stop 12 objetivo 3», «compra con
+    /// riesgo de 150 y stop de 20», «buy stop 18 target 2». Solo si empieza por comprar/vender y es corta: lo demás se escribe.
+    struct TradeCommand: Equatable { var side: KeyText.OrderSide; var stopPoints: Double? = nil; var rr: Double? = nil; var risk: Double? = nil }
+    static func tradeCommand(_ raw: String) -> TradeCommand? {
+        let words = raw.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+            .replacingOccurrences(of: #"(\d),(\d)"#, with: "$1.$2", options: .regularExpression)
+            .components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: ".")).inverted)
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }.filter { !$0.isEmpty }
+        guard let first = words.first, words.count <= 14 else { return nil }
+        let side: KeyText.OrderSide
+        switch first {
+        case "compra", "comprar", "compro", "buy": side = .buy
+        case "vende", "vender", "vendo", "sell": side = .sell
+        default: return nil
+        }
+        let numberWords: [String: Double] = ["uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
+                                             "once": 11, "doce": 12, "trece": 13, "catorce": 14, "quince": 15, "veinte": 20, "treinta": 30, "cuarenta": 40, "cincuenta": 50,
+                                             "cien": 100, "doscientos": 200, "trescientos": 300, "quinientos": 500, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+                                             "ten": 10, "twenty": 20, "fifty": 50, "hundred": 100]
+        func num(_ w: String) -> Double? { Double(w.trimmingCharacters(in: CharacterSet(charactersIn: "."))) ?? numberWords[w] }
+        let filler: Set<String> = ["con", "de", "del", "a", "el", "la", "un", "una", "y", "en", "with", "a", "of", "and", "at", "puntos", "points", "pts", "dolares", "dollars", "usd"]
+        var cmd = TradeCommand(side: side)
+        var i = 1, pending: Double? = nil, extra = 0
+        while i < words.count {
+            let w = words[i]
+            /// el número que sigue a la palabra clave (saltando «de», «con»…)
+            func next() -> Double? { var j = i + 1; while j < words.count, filler.contains(words[j]) { j += 1 }; if j < words.count, let n = num(words[j]) { i = j; return n }; return nil }
+            switch w {
+            case "stop", "stoploss", "sl": if let n = next() { cmd.stopPoints = n } else if let p = pending { cmd.stopPoints = p; pending = nil }
+            case "objetivo", "target", "tp", "erre", "r": if let n = next() { cmd.rr = n } else if let p = pending { cmd.rr = p; pending = nil }
+            case "riesgo", "risk", "riesgando", "risking": if let n = next() { cmd.risk = n } else if let p = pending { cmd.risk = p; pending = nil }
+            default:
+                if let n = num(w) { pending = n }                                   // «18 puntos de stop»: el número va antes
+                else if !filler.contains(w) && !["mercado", "market", "ya", "now", "ahora", "por"].contains(w) { extra += 1 }
+            }
+            i += 1
+        }
+        // un número suelto sin palabra clave («compra 18») se toma como el stop
+        if cmd.stopPoints == nil, let p = pending, cmd.risk == nil || cmd.risk != p { cmd.stopPoints = p }
+        // cualquier palabra que no sea de una orden: es una frase normal («compra pan»), se escribe
+        guard extra == 0 else { return nil }
+        if let s = cmd.stopPoints, !(s > 0 && s < 2000) { return nil }
+        if let r = cmd.rr, !(r >= 0 && r <= 10) { return nil }
+        if let r = cmd.risk, !(r >= 10 && r <= 100_000) { return nil }
+        return cmd
+    }
+    static func applying(_ c: TradeCommand, to s: OrderSettings) -> OrderSettings {
+        var s = s
+        if let v = c.stopPoints { s.stopPoints = v }; if let v = c.rr { s.rr = v }; if let v = c.risk { s.risk = v }
+        return s
+    }
+
     struct OrderSettings: Equatable { var risk: Double; var stopPoints: Double; var rr: Double; var sendAlone: Bool }
     static var orderSettings: OrderSettings {
         let d = UserDefaults.standard

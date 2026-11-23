@@ -94,6 +94,24 @@ struct TradingChecks {
         check(!Trading.submitMatches("Comprar 15 MNQZ6 MERCADO", side: .buy, contracts: 5), "15 no es 5")
         check(Trading.submitMatches("Sell 3 MNQZ6 MARKET", side: .sell, contracts: 3), "en inglés")
 
+        // la orden dicha (0.24)
+        let tc = Trading.tradeCommand
+        check(tc("compra con stop de 18") == Trading.TradeCommand(side: .buy, stopPoints: 18), "compra con stop de 18: \(String(describing: tc("compra con stop de 18")))")
+        check(tc("Vende stop 12 objetivo 3") == Trading.TradeCommand(side: .sell, stopPoints: 12, rr: 3), "vende stop 12 objetivo 3")
+        check(tc("compra con riesgo de 150 y stop de 20") == Trading.TradeCommand(side: .buy, stopPoints: 20, risk: 150), "riesgo y stop")
+        check(tc("compra 18 puntos de stop") == Trading.TradeCommand(side: .buy, stopPoints: 18), "el número antes de «stop»")
+        check(tc("compra 18") == Trading.TradeCommand(side: .buy, stopPoints: 18), "un número suelto es el stop")
+        check(tc("compra con stop de 18 y objetivo 2,5")?.rr == 2.5, "objetivo con coma")
+        check(tc("compra con stop de dieciocho") == nil || tc("compra con stop de quince")?.stopPoints == 15, "números en palabra")
+        check(tc("Compra.") == Trading.TradeCommand(side: .buy) && tc("vende a mercado") == Trading.TradeCommand(side: .sell), "solo comprar o vender: lo de Ajustes")
+        check(tc("buy stop 18 target 2") == Trading.TradeCommand(side: .buy, stopPoints: 18, rr: 2), "en inglés")
+        check(tc("compra pan") == nil && tc("compra pan y leche") == nil && tc("vende la moto") == nil, "frases normales: se escriben")
+        check(tc("he comprado 5") == nil && tc("quiero comprar") == nil, "si no empieza por comprar o vender, nada")
+        check(tc("compra con stop de 0") == nil && tc("compra objetivo 50") == nil && tc("compra riesgo 5") == nil, "cifras imposibles: nada")
+        let applied = Trading.applying(Trading.TradeCommand(side: .buy, stopPoints: 18, rr: 3), to: Trading.OrderSettings(risk: 200, stopPoints: 20, rr: 2, sendAlone: false))
+        check(applied == Trading.OrderSettings(risk: 200, stopPoints: 18, rr: 3, sendAlone: false), "lo dicho cambia solo esa orden")
+        check(Trading.orderPlan(risk: 200, stopPoints: 18, rr: 2, instrument: mnq)?.contracts == 5, "200 $ / 18 pt en MNQ = 5 (36 $ por contrato)")
+
         if failures > 0 { print("TRADING_FAIL \(failures)"); exit(1) }
         print("TRADING_OK")
     }
