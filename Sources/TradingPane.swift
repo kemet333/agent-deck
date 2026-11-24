@@ -113,7 +113,7 @@ struct TradingPane: View {
             // 3. packs
             DashSection(title: T.s("Trading keys", "Teclas de trading"), footer: T.s("They only act with their platform in front; anywhere else they do nothing. Pressing Buy again is how you scale in. TradingView has no shortcut to close, reverse or cancel; Tradovate does.",
                                                                                          "Solo actúan con su plataforma delante; en otro sitio no hacen nada. Promediar es pulsar otra vez Compra (o Vende). TradingView no tiene atajo para cerrar, invertir ni cancelar; Tradovate sí.")) {
-                DashRow(title: "TradingView", detail: T.s("Buy and sell at market or limit with your preset, center the DOM", "Compra y vende a mercado o límite con tu preset, centra el DOM"), symbol: "chart.line.uptrend.xyaxis") {
+                DashRow(title: "TradingView", detail: T.s("Buy and sell at market or limit with your preset, center the DOM", "Compra y vende a mercado o límite con tu orden preestablecida, centra el DOM"), symbol: "chart.line.uptrend.xyaxis") {
                     if hasPack && !hasOrderKeys {
                         Button(T.s("Add «by risk» keys", "Añadir «por riesgo»")) { addOrderKeys() }.controlSize(.small)
                     } else {
@@ -139,8 +139,8 @@ struct TradingPane: View {
             DashSection(title: T.s("Set up TradingView once", "Prepara TradingView una vez"), footer: T.s("Try it on a demo account first. Agent Bar only presses TradingView's own shortcuts: the order, its size and its brackets are TradingView's.",
                                                                                                          "Pruébalo primero en una cuenta demo. Agent Bar solo pulsa los atajos de TradingView: la orden, su tamaño y sus brackets son los de TradingView.")) {
                 step(1, T.s("Connect your broker (Tradovate) in TradingView's Trading Panel.", "Conecta tu bróker (Tradovate) en el panel de Trading de TradingView."))
-                step(2, T.s("Open an order, set the quantity from the calculator above and your stop and target, then «Save order preset…».", "Abre una orden, pon la cantidad de la calculadora de arriba, tu stop y tu objetivo, y «Guardar preset de orden…»."))
-                step(3, T.s("Apply that preset to the chart's Buy/Sell buttons.", "Aplica ese preset a los botones Comprar/Vender del gráfico."))
+                step(2, T.s("Open an order with your stop and target and save it as an order preset. It keeps the exits, not the quantity: name it like «MES · SL 75 · TP 151».", "Abre una orden con tu stop y tu objetivo y guárdala como orden preestablecida. Guarda las salidas, no la cantidad: ponle un nombre como «MES · SL 75 · TP 151»."))
+                step(3, T.s("Apply that preset to the chart's Buy/Sell buttons.", "Aplica esa orden preestablecida a los botones Comprar/Vender del gráfico."))
                 step(4, T.s("Choose «Place orders without confirmation» to fire with one key, or keep confirmation while you learn.", "Elige «Colocar órdenes sin confirmación» para disparar con una tecla, o deja la confirmación mientras aprendes."), divider: false)
             }
         }

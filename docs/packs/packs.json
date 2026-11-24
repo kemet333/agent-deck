@@ -74,7 +74,7 @@
       ],
       "es": {
         "name": "Trader · TradingView",
-        "about": "Una tecla: orden a mercado con el tamaño según tu riesgo, con stop y objetivo, en TradingView. Y compra, vende y promedia con tu preset.",
+        "about": "Una tecla: orden a mercado con el tamaño según tu riesgo, con stop y objetivo, en TradingView. Y compra, vende y promedia con tu orden preestablecida.",
         "keys": [
           {
             "label": "Compra por riesgo",
