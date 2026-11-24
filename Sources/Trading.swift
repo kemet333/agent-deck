@@ -193,6 +193,91 @@ enum Trading {
         return s
     }
 
+    // MARK: Orden armada (0.24, Diego 24/11): «abre short arriesgando 500 si hay un SMT bajista diario y luego un CISD»
+    /// Espera a que las alertas de TradingView digan cada condición, en orden; al cumplirse todas, la tarjeta de un toque.
+    struct ArmedOrder: Codable, Equatable, Identifiable {
+        var id = UUID()
+        var side: KeyText.OrderSide
+        var risk: Double?; var stopPoints: Double?; var rr: Double?
+        var conditions: [String]
+        var met = 0
+        var created: Date
+        var expires: Date
+        var spoken: String
+        var done: Bool { met >= conditions.count }
+    }
+    private static func words(_ raw: String) -> [String] {
+        raw.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+            .replacingOccurrences(of: #"(\d),(\d)"#, with: "$1.$2", options: .regularExpression)
+            .replacingOccurrences(of: "$", with: " ")
+            .components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: ".")).inverted)
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }.filter { !$0.isEmpty }
+    }
+    static func armedOrder(_ raw: String, now: Date) -> ArmedOrder? {
+        let w = words(raw)
+        // «si hay…» / «cuando…» / «if…» / «when…»: sin condición no es una orden armada
+        guard let cut = w.firstIndex(where: { ["si", "cuando", "if", "when", "once"].contains($0) }), cut > 0, cut < w.count - 1 else { return nil }
+        let head = Array(w[..<cut]), tail = Array(w[(cut + 1)...])
+        let shortWords: Set<String> = ["short", "corto", "venta", "vende", "vender", "vendo", "sell", "bajista"]
+        let longWords: Set<String> = ["long", "largo", "compra", "comprar", "compro", "buy", "alcista"]
+        guard head.contains(where: { ["abre", "abrir", "abreme", "entra", "entrar", "open", "enter", "go", "compra", "comprar", "vende", "vender", "buy", "sell", "short", "long"].contains($0) }) else { return nil }
+        let side: KeyText.OrderSide
+        if head.contains(where: shortWords.contains) { side = .sell } else if head.contains(where: longWords.contains) { side = .buy } else { return nil }
+        func num(after keys: Set<String>) -> Double? {
+            guard let i = head.firstIndex(where: keys.contains) else { return nil }
+            return head[(i + 1)...].lazy.compactMap { Double($0) }.first
+        }
+        var order = ArmedOrder(side: side, conditions: [], created: now, expires: nextSession(after: now), spoken: raw)
+        order.risk = num(after: ["arriesgando", "riesgo", "risk", "risking"])
+        order.stopPoints = num(after: ["stop", "sl"])
+        order.rr = num(after: ["objetivo", "target", "tp"])
+        if order.risk == nil, let n = head.lazy.compactMap({ Double($0) }).first, n >= 10 { order.risk = n }   // «abre short 500 si…»
+        // las condiciones, separadas por «y luego», «luego», «después», «then»
+        let joined = " " + tail.joined(separator: " ") + " "
+        var parts = [joined]
+        for sep in [" y luego ", " y despues ", " luego ", " despues ", " and then ", " then ", " after that "] { parts = parts.flatMap { $0.components(separatedBy: sep) } }
+        let filler: Set<String> = ["hay", "haya", "un", "una", "el", "la", "los", "las", "de", "en", "a", "an", "the", "there", "is", "se", "da", "forma", "aparece", "y"]
+        order.conditions = parts.map { $0.split(separator: " ").map(String.init).filter { !filler.contains($0) }.joined(separator: " ") }.filter { !$0.isEmpty }
+        guard !order.conditions.isEmpty, order.conditions.count <= 4 else { return nil }
+        if let r = order.risk, !(r >= 10 && r <= 100_000) { return nil }
+        return order
+    }
+    /// ¿Dice esta alerta la condición? Todas sus palabras tienen que estar (con sinónimos: bajista = bearish = short…). Si la
+    /// condición no dice dirección («un CISD»), vale la de la orden: un short espera un CISD bajista.
+    static func alertMatches(_ condition: String, alert: String, side: KeyText.OrderSide) -> Bool {
+        let a = Set(words(alert))
+        let groups: [[String]] = [["bajista", "bearish", "short", "sell", "venta", "bajistas"], ["alcista", "bullish", "long", "buy", "compra", "alcistas"],
+                                  ["diario", "diaria", "daily", "1d", "d", "dia", "day"], ["semanal", "weekly", "1w", "w"], ["cisd", "cisdot"], ["smt", "ssmt"],
+                                  ["4h", "240", "4horas"], ["1h", "60", "1hora"], ["15m", "15"], ["5m", "5", "5min"], ["1m", "1min"]]
+        func has(_ word: String) -> Bool {
+            if a.contains(word) { return true }
+            if let g = groups.first(where: { $0.contains(word) }) { return g.contains(where: a.contains) }
+            return false
+        }
+        let cw = words(condition)
+        guard !cw.isEmpty, cw.allSatisfy(has) else { return false }
+        let bear = groups[0], bull = groups[1]
+        if !cw.contains(where: { bear.contains($0) || bull.contains($0) }) {
+            let wanted = side == .sell ? bear : bull, other = side == .sell ? bull : bear
+            if other.contains(where: a.contains) && !wanted.contains(where: a.contains) { return false }
+        }
+        return true
+    }
+    /// «Desarma», «cancela las órdenes armadas», «disarm».
+    static func isDisarm(_ raw: String) -> Bool {
+        let w = words(raw)
+        return w.count <= 6 && (w.contains("desarma") || w.contains("desarmar") || w.contains("disarm") || (w.contains { ["cancela", "cancelar", "cancel"].contains($0) } && w.contains { $0.hasPrefix("armad") || $0 == "armed" }))
+    }
+    static func loadArmed() -> [ArmedOrder] {
+        (UserDefaults.standard.data(forKey: "tradeArmed").flatMap { try? JSONDecoder().decode([ArmedOrder].self, from: $0) } ?? []).filter { $0.expires > Date() }
+    }
+    static func saveArmed(_ list: [ArmedOrder]) { UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: "tradeArmed") }
+    /// Una alerta nueva hace avanzar la orden armada si dice su siguiente condición.
+    static func advance(_ o: ArmedOrder, alert: String) -> ArmedOrder {
+        guard !o.done, alertMatches(o.conditions[o.met], alert: alert, side: o.side) else { return o }
+        var n = o; n.met += 1; return n
+    }
+
     struct OrderSettings: Equatable { var risk: Double; var stopPoints: Double; var rr: Double; var sendAlone: Bool }
     static var orderSettings: OrderSettings {
         let d = UserDefaults.standard

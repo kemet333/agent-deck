@@ -74,6 +74,8 @@ struct AgentAlert: Equatable {
     var permission: Bool { change != nil }
     /// Cómo acabó Autopilot en esta parada («Autopilot · tests en verde tras 7 vueltas»), si venía de él.
     var autopilotNote: String = ""
+    /// Una orden armada que ya se ha cumplido (0.24): la tarjeta de un toque para entrar.
+    var trade: Trading.ArmedOrder? = nil
     var created = Date()
     let id = UUID()
     var title: String { ask ? T.s("\(app) is waiting for you", "\(app) te espera") : T.s("\(app) is done", "\(app) ha terminado") }
@@ -120,6 +122,7 @@ final class DeskStore: ObservableObject {
     lazy var voice: VoiceController = {
         let controller = VoiceController(storage: VoiceStorage(folder: Self.folder))
         controller.routeToAgent = { [weak self] text in self?.routeToAgent(text) ?? false }
+        DispatchQueue.main.async { [weak self] in self?.watchAlerts() }
         controller.onDelivered = { [weak self, weak controller] text in
             let f=DateFormatter();f.dateFormat="HH:mm";self?.lastSent="\(f.string(from:Date())) · \(text)"
             Savings.add(.dictWords, Savings.words(text))
@@ -274,6 +277,67 @@ final class DeskStore: ObservableObject {
         type(key.hold, enter: key.sendEnter, apps: key.apps)
     }
 
+    // MARK: órdenes armadas (0.24)
+    /// Esperan a que las alertas de TradingView digan sus condiciones, en orden. Duran hasta la próxima sesión.
+    @Published var armed: [Trading.ArmedOrder] = Trading.loadArmed() { didSet { Trading.saveArmed(armed); watchAlerts() } }
+    private var alertTimer: Timer?
+    private var seenAlerts = Set<String>()
+    func arm(_ o: Trading.ArmedOrder) {
+        armed.append(o)
+        let what = (o.side == .sell ? "Short" : "Long") + (o.risk.map { " · " + Trading.money($0) } ?? "")
+        flashNote(T.s("Armed: \(what) when ", "Armada: \(what) cuando ") + o.conditions.joined(separator: " → "), for: 5)
+    }
+    func disarmAll() { let n = armed.count; armed = []; flashNote(n == 0 ? T.s("No armed orders", "No hay órdenes armadas") : T.s("Disarmed (\(n))", "Desarmadas (\(n))"), for: 3) }
+    /// Mira las alertas de TradingView cada 2 s mientras haya algo armado; lo que ya estaba en pantalla al armar no cuenta.
+    func watchAlerts() {
+        armed.removeAll { $0.expires < Date() }
+        guard !armed.isEmpty else { alertTimer?.invalidate(); alertTimer = nil; return }
+        guard alertTimer == nil else { return }
+        seenAlerts = Set(TradingAlerts.read())
+        alertTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in Task { @MainActor in self?.checkAlerts() } }
+    }
+    private func checkAlerts() {
+        let now = TradingAlerts.read()
+        let fresh = now.filter { !seenAlerts.contains($0) }
+        seenAlerts.formUnion(now)
+        guard !fresh.isEmpty else { if armed.contains(where: { $0.expires < Date() }) { armed.removeAll { $0.expires < Date() } }; return }
+        var list = armed
+        for text in fresh {
+            for i in list.indices where !list[i].done {
+                let before = list[i].met
+                list[i] = Trading.advance(list[i], alert: text)
+                if list[i].met > before && !list[i].done {
+                    flashNote(T.s("Signal \(list[i].met)/\(list[i].conditions.count): ", "Señal \(list[i].met)/\(list[i].conditions.count): ") + list[i].conditions[before], for: 4)
+                }
+            }
+        }
+        for o in list where o.done { offerTrade(o) }
+        armed = list.filter { !$0.done }
+    }
+    /// Todas las condiciones cumplidas: suena y sale la tarjeta. Un toque y entra; en 60 s sin tocarla, se va.
+    private func offerTrade(_ o: Trading.ArmedOrder) {
+        var a = AgentAlert(app: "TradingView", ask: true, place: o.side == .sell ? T.s("Short signal", "Señal short") : T.s("Long signal", "Señal long"))
+        a.summary = o.conditions.joined(separator: " → ")
+        a.waiting = true
+        a.trade = o
+        alerts.append(a)
+        NSSound(named: "Glass")?.play()
+        DeskStore.haptic(.levelChange)
+        let id = a.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+            guard let self, let late = self.alerts.first(where: { $0.id == id }) else { return }
+            self.dismissAlert(late); self.flashNote(T.s("Signal expired: nothing sent", "Señal caducada: no se ha mandado nada"), for: 4)
+        }
+    }
+    func enterTrade(_ a: AgentAlert) {
+        guard let o = a.trade else { return }
+        dismissAlert(a)
+        var settings = Trading.orderSettings
+        if let r = o.risk { settings.risk = r }; if let s = o.stopPoints { settings.stopPoints = s }; if let r = o.rr { settings.rr = r }
+        settings.sendAlone = true                       // el toque es la confirmación
+        runOrder(o.side, settings: settings)
+    }
+
     /// Una orden por riesgo en el ticket de TradingView (la tecla o la voz). El Freno manda antes de tocar nada y cuenta solo si se envía.
     func runOrder(_ side: KeyText.OrderSide, settings: Trading.OrderSettings, done: (() -> Void)? = nil) {
         guard Sender.accessibilityGranted(prompt: true) else { return }
@@ -300,7 +364,10 @@ final class DeskStore: ObservableObject {
     }
     /// «Compra con stop de 18» dictado con TradingView delante: la orden por riesgo con ese stop, sin escribir nada.
     func routeTrade(_ text: String) -> Bool {
-        guard Trading.tradingView.contains(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""), let cmd = Trading.tradeCommand(text) else { return false }
+        guard Trading.tradingView.contains(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") else { return false }
+        if Trading.isDisarm(text) { disarmAll(); return true }
+        if let o = Trading.armedOrder(text, now: Date()) { arm(o); return true }
+        guard let cmd = Trading.tradeCommand(text) else { return false }
         runOrder(cmd.side, settings: Trading.applying(cmd, to: Trading.orderSettings))
         return true
     }

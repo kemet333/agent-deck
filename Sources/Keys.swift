@@ -48,7 +48,7 @@ enum KeyText {
     /// Una combinación de teclas que se pulsa en vez de escribir (0.21, Agent Bar para traders): «{pulsa ⇧B}».
     struct Combo: Equatable { var key: UInt16; var flags: UInt64; var label: String }
     /// Una orden por riesgo en TradingView (0.24): «{orden compra}» / «{order sell}».
-    enum OrderSide: String, Equatable { case buy, sell }
+    enum OrderSide: String, Equatable, Codable { case buy, sell }
     struct Step: Equatable { var text: String; var wait: Double; var press: Combo? = nil; var order: OrderSide? = nil }
 
     static let shiftBit: UInt64 = 0x20000, controlBit: UInt64 = 0x40000, optionBit: UInt64 = 0x80000, commandBit: UInt64 = 0x100000

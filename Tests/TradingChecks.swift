@@ -112,6 +112,28 @@ struct TradingChecks {
         check(applied == Trading.OrderSettings(risk: 200, stopPoints: 18, rr: 3, sendAlone: false), "lo dicho cambia solo esa orden")
         check(Trading.orderPlan(risk: 200, stopPoints: 18, rr: 2, instrument: mnq)?.contracts == 5, "200 $ / 18 pt en MNQ = 5 (36 $ por contrato)")
 
+        // orden armada (0.24)
+        let now0 = iso.date(from: "2026-11-24T09:00:00-05:00")!
+        let ao = Trading.armedOrder("abre short arriesgando 500$ si hay un SMT bajista diario y luego un CISD", now: now0)
+        check(ao?.side == .sell && ao?.risk == 500 && ao?.conditions == ["smt bajista diario", "cisd"], "la frase de Diego: \(String(describing: ao))")
+        check(ao?.expires == Trading.nextSession(after: now0), "dura hasta la próxima sesión")
+        check(Trading.armedOrder("compra con riesgo de 300 cuando haya un CISD alcista en 5m", now: now0)?.conditions == ["cisd alcista 5m"], "compra cuando…")
+        check(Trading.armedOrder("open long risking 250 if there is a bullish daily SMT then a CISD", now: now0)?.conditions == ["bullish daily smt", "cisd"], "en inglés")
+        check(Trading.armedOrder("compra con stop de 18", now: now0) == nil, "sin condición no es armada")
+        check(Trading.armedOrder("si llueve no voy", now: now0) == nil && Trading.armedOrder("dime si hay un SMT", now: now0) == nil, "frases normales no")
+        // las alertas, en orden
+        guard var o = ao else { exit(1) }
+        o = Trading.advance(o, alert: "Kemet · CISD bajista 5m · MNQZ6"); check(o.met == 0, "el CISD antes del SMT no cuenta")
+        o = Trading.advance(o, alert: "Kemet · SMT bajista 4H · MNQZ6"); check(o.met == 0, "un SMT de 4H no es diario")
+        o = Trading.advance(o, alert: "Kemet · SMT alcista 1D · MNQZ6"); check(o.met == 0, "un SMT alcista no es bajista")
+        o = Trading.advance(o, alert: "Kemet · SMT bajista 1D · MNQZ6"); check(o.met == 1, "SMT bajista 1D cumple la primera")
+        o = Trading.advance(o, alert: "Kemet · CISD alcista 5m · MNQZ6"); check(o.met == 1, "un short no se arma con un CISD alcista")
+        o = Trading.advance(o, alert: "NasdaqAle Model+: CISDOT- short entry on MNQ1! 5"); check(o.met == 2 && o.done, "CISD bajista (short) cumple la segunda")
+        check(Trading.alertMatches("smt bajista diario", alert: "SMT bajista diario MNQ", side: .sell), "la alerta de prueba")
+        check(Trading.alertMatches("smt bearish daily", alert: "Kemet · SMT bajista 1D · MNQ", side: .sell), "sinónimos entre idiomas")
+
+        check(Trading.isDisarm("desarma") && Trading.isDisarm("cancela las órdenes armadas") && !Trading.isDisarm("cancela la reunión"), "desarmar")
+
         if failures > 0 { print("TRADING_FAIL \(failures)"); exit(1) }
         print("TRADING_OK")
     }

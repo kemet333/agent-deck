@@ -234,6 +234,7 @@ struct DockView: View {
                           deny: a.permission ? { store.answerPermission(a, allow: false) } : nil,
                           changes: a.change.map { c in c.hasDiff || c.longCommand ? { store.showChanges(a) } : nil } ?? nil,
                           inApp: a.permission ? { store.permissionInApp(a) } : nil,
+                          enter: a.trade != nil ? { store.enterTrade(a) } : nil,
                           listening: store.alertListening == a.id, level: store.alertLevel)
                     .transition(.move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.8, anchor: .bottom)))
             }
@@ -268,6 +269,8 @@ struct AlertPill: View {
     var deny: (() -> Void)? = nil
     var changes: (() -> Void)? = nil
     var inApp: (() -> Void)? = nil
+    /// Una señal de trading cumplida (0.24): entrar con un toque.
+    var enter: (() -> Void)? = nil
     var listening = false
     var level: Float = 0
     @Environment(\.barTheme) private var th
@@ -278,7 +281,7 @@ struct AlertPill: View {
 
     private var dotColor: Color { alert.permission ? Color(hex: 0xff9f0a) : alert.ask ? Color(hex: 0xff5b1f) : th.accent }
     /// Un permiso se ve abierto siempre: hay que contestarlo.
-    private var open: Bool { hover || typing || listening || alert.permission }
+    private var open: Bool { hover || typing || listening || alert.permission || alert.trade != nil }
     private var summary: String { alert.summary.isEmpty ? alert.message : alert.summary }
 
     var body: some View {
@@ -317,7 +320,12 @@ struct AlertPill: View {
                         .foregroundColor(th.text).lineLimit(alert.permission ? 4 : 3)
                         .fixedSize(horizontal: false, vertical: true).transition(.opacity)
                 }
-                if alert.permission {
+                if let t = alert.trade, let enter {
+                    HStack(spacing: 6) {
+                        chip((t.side == .sell ? T.s("Enter short", "Entrar short") : T.s("Enter long", "Entrar long")) + (t.risk.map { " · " + Trading.money($0) } ?? ""), "bolt.fill", primary: true, action: enter)
+                        chip(T.s("Not now", "Ahora no"), "xmark", primary: false, action: dismiss)
+                    }
+                } else if alert.permission {
                     HStack(spacing: 6) {
                         if alert.waiting, let allow, let deny {
                             if let talk { micButton(talk, help: T.s("Say «yes», or no with your reason: Claude reads it", "Di «sí», o no con tu motivo: Claude lo lee")) }
