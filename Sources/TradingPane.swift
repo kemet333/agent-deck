@@ -19,6 +19,13 @@ struct TradingPane: View {
     @AppStorage("tradeGuardPause") private var guardPause = 5
     @AppStorage("tradeAlertMode") private var alertMode = Trading.AlertMode.off.rawValue
     @State private var guardState = Trading.guardState
+    @ObservedObject private var copilot = CopilotLive.shared
+    @AppStorage("copilotOn") private var copilotOn = true
+    @AppStorage("copilotRail") private var copilotRail = true
+    @AppStorage("copilotRailRight") private var copilotRailRight = false
+    @AppStorage("copilotLevelAlerts") private var copilotLevels = true
+    @AppStorage("copilotNewsAlerts") private var copilotNews = true
+    @State private var pastedKey = ""
 
     private var instrument: Trading.Instrument { Trading.instruments.first { $0.symbol == symbol } ?? Trading.instruments[0] }
     private var dollars: Double { riskInPercent ? Trading.risk(percent: percent, of: balance) : risk }
@@ -37,6 +44,13 @@ struct TradingPane: View {
     private var hasTradovate: Bool { store.keys.contains { $0.apps.contains(Trading.tradovateWeb) } }
     private var today: Trading.GuardState { Trading.today(guardState, now: Date()) }
 
+    private var copilotStatus: String {
+        if let p = copilot.problem { return p }
+        let codes = (copilot.feed?.markets.keys.sorted() ?? []).joined(separator: ", ")
+        if let t = copilot.tab { return T.s("\(codes.isEmpty ? "No gamma yet" : "Gamma for " + codes); chart \(t.symbol)", "\(codes.isEmpty ? "Aún sin gamma" : "Gamma de " + codes); gráfico \(t.symbol)") }
+        return codes.isEmpty ? T.s("Waiting for the first data", "Esperando los primeros datos") : T.s("Gamma for \(codes); open TradingView", "Gamma de \(codes); abre TradingView")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             // 0. modo trader (0.25): las alertas de TradingView en la barra, con tu tamaño y el Freno
@@ -52,6 +66,44 @@ struct TradingPane: View {
                     Button(T.s("Send", "Enviar")) { store.traderTest() }.controlSize(.small)
                 }
             }
+
+            // 0b. copiloto de Kemet (0.26): gamma y noticias junto a TradingView
+            DashSection(title: T.s("Kemet copilot", "Copiloto de Kemet"), footer: T.s(
+                "Context, not signals: it never buys or sells. Gamma comes from Kemet Intelligence (delayed option chains) and the price from your own TradingView.",
+                "Contexto, no señales: nunca compra ni vende. El gamma viene de Kemet Intelligence (cadenas de opciones con retraso) y el precio, de tu propio TradingView.")) {
+                if copilot.connected {
+                    DashRow(title: T.s("Connected to Kemet", "Conectado a Kemet"), detail: copilotStatus, symbol: "dot.radiowaves.left.and.right") {
+                        Toggle("", isOn: $copilotOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    }
+                    DashRow(title: T.s("Gamma rail", "Riel de gamma"), detail: T.s("Over TradingView's chart while it's in front", "Sobre el gráfico de TradingView mientras está delante"), symbol: "chart.bar.doc.horizontal") {
+                        HStack(spacing: 8) {
+                            Picker("", selection: $copilotRailRight) { Text(T.s("Left", "Izquierda")).tag(false); Text(T.s("Right", "Derecha")).tag(true) }
+                                .pickerStyle(.segmented).labelsHidden().frame(width: 150).disabled(!copilotRail)
+                            Toggle("", isOn: $copilotRail).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        }
+                    }
+                    DashRow(title: T.s("Level alerts", "Avisos de niveles"), detail: T.s("Near a wall, the 0DTE strike or crossing the pivot", "Cerca de un muro, del strike 0DTE o al cruzar el pivote"), symbol: "scope") {
+                        Toggle("", isOn: $copilotLevels).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    }
+                    DashRow(title: T.s("News alerts", "Avisos de noticias"), detail: T.s("10 and 2 min before high impact, and the figure when it's out", "A 10 y 2 min de las de alto impacto, y el dato al salir"), symbol: "newspaper") {
+                        Toggle("", isOn: $copilotNews).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    }
+                    DashRow(title: T.s("Disconnect", "Desconectar"), detail: T.s("Removes the key from this Mac", "Quita la clave de este Mac"), symbol: "xmark.circle", divider: false) {
+                        Button(T.s("Disconnect", "Desconectar")) { copilot.disconnect() }.controlSize(.small)
+                    }
+                } else {
+                    DashRow(title: T.s("Connect from Kemet", "Conectar desde Kemet"), detail: copilot.problem ?? T.s("In the Kemet app: More → Agent Bar. One click.", "En la app de Kemet: More → Agent Bar. Un clic."), symbol: "link") {
+                        Button(T.s("Open Kemet", "Abrir Kemet")) { NSWorkspace.shared.open(CopilotLive.base) }.controlSize(.small)
+                    }
+                    DashRow(title: T.s("Or paste the key", "O pega la clave"), detail: "kab_…", symbol: "key.fill", divider: false) {
+                        HStack(spacing: 6) {
+                            SecureField("kab_…", text: $pastedKey).textFieldStyle(.roundedBorder).frame(width: 170)
+                            Button(T.s("Save", "Guardar")) { if copilot.connect(key: pastedKey) { pastedKey = "" } }.controlSize(.small).disabled(pastedKey.isEmpty)
+                        }
+                    }
+                }
+            }
+            .onChange(of: copilotOn) { _, on in if on { copilot.start() } else { copilot.stop() } }
 
             // 1. calculadora
             VStack(alignment: .leading, spacing: 14) {

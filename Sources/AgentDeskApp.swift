@@ -53,6 +53,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         installHotkeys()
         // modo trader (0.25): si estaba encendido, las alertas de TradingView se vuelven a mirar desde el arranque
         store.watchAlerts()
+        // copiloto de Kemet (0.26): con la clave del miembro, el mapa de gamma y las noticias junto a TradingView
+        CopilotLive.shared.store = store
+        CopilotLive.shared.start()
         // versiones nuevas: se mira al abrir y una vez al día; si hay, se dice en el orbe y en el menú
         Updater.shared.start()
         NotificationCenter.default.addObserver(forName: Updater.foundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -91,6 +94,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case "toggle": togglePanel()
             case "board", "agents": openBoard()
             case "trader", "trading": openTrader() // agentdeck://trader: la guía de bienvenida de Kemet Automate lo abre
+            case "copilot": // agentdeck://copilot?key=kab_…: el botón «Agent Bar» de la app de Kemet entrega aquí la clave
+                if let k = q.first(where: { $0.name == "key" })?.value {
+                    let ok = CopilotLive.shared.connect(key: k)
+                    store.flashNote(ok ? T.s("Kemet copilot connected: open TradingView", "Copiloto de Kemet conectado: abre TradingView")
+                                       : (CopilotLive.shared.problem ?? T.s("That key didn't work", "Esa clave no ha valido")), for: 5)
+                    panel.orderFrontRegardless(); store.collapsed = false
+                } else { showDashboard(pane: .trading) }
             case "settings": showDashboard(pane: q.first(where: { $0.name == "pane" })?.value.flatMap(DashPane.init(rawValue:)))
             case "show": panel.orderFrontRegardless(); store.collapsed = false
             case "dictate": // ?auto=1: escucha y para sola al callar (Diego OS, tras los dos chasquidos)

@@ -349,6 +349,23 @@ final class DeskStore: ObservableObject {
             if late.trade != nil { self.flashNote(T.s("Signal expired: nothing sent", "Señal caducada: no se ha mandado nada"), for: 4) }
         }
     }
+    /// Copiloto de Kemet (0.26): un aviso de nivel o de noticia. Solo contexto: sin «Entrar», se va solo a los 2 min.
+    func raiseCopilot(_ n: Copilot.Notice, market: String?) {
+        if alerts.contains(where: { $0.place == n.title }) { return }
+        var a = AgentAlert(app: "TradingView", ask: false, place: n.title)
+        a.summary = n.detail
+        a.signal = Trading.AlertInfo(kind: "copilot", ticker: market ?? "", raw: n.title)
+        alerts.append(a)
+        while alerts.count > 4 { let old = alerts.removeFirst(); release(old) }
+        NSSound(named: "Tink")?.play()
+        DeskStore.haptic(.levelChange)
+        if collapsed { collapsed = false }
+        let id = a.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in
+            guard let self, let late = self.alerts.first(where: { $0.id == id }) else { return }
+            self.dismissAlert(late)
+        }
+    }
     /// «Enviar alerta de prueba»: lo mismo que una alerta real, con mercado cerrado o sin TradingView. Entrar no manda nada.
     func traderTest() {
         UserDefaults.standard.set(true, forKey: "traderTestDone")
