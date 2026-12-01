@@ -17,6 +17,7 @@ struct TradingPane: View {
     @AppStorage("tradeGuardOn") private var guardOn = false
     @AppStorage("tradeGuardMax") private var guardMax = 3
     @AppStorage("tradeGuardPause") private var guardPause = 5
+    @AppStorage("tradeAlertMode") private var alertMode = Trading.AlertMode.off.rawValue
     @State private var guardState = Trading.guardState
 
     private var instrument: Trading.Instrument { Trading.instruments.first { $0.symbol == symbol } ?? Trading.instruments[0] }
@@ -38,6 +39,20 @@ struct TradingPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
+            // 0. modo trader (0.25): las alertas de TradingView en la barra, con tu tamaño y el Freno
+            DashSection(title: T.s("TradingView alerts", "Alertas de TradingView"), footer: (Trading.AlertMode(rawValue: alertMode) ?? .off).detail
+                        + T.s(" Agent Bar reads the pop-ups of TradingView for Mac.", " Agent Bar lee las ventanas emergentes de TradingView para Mac.")) {
+                DashRow(title: T.s("Trader mode", "Modo trader"), detail: T.s("Six steps, two minutes", "Seis pasos, dos minutos"), symbol: "sparkles") {
+                    Button(T.s("Set up…", "Configurar…"), action: actions.openTrader).controlSize(.small)
+                }
+                DashRow(title: T.s("Each alert", "Cada alerta"), detail: T.s("What the bar does when one fires", "Lo que hace la barra cuando salta una"), symbol: "bell.badge.fill") {
+                    Picker("", selection: $alertMode) { ForEach(Trading.AlertMode.allCases) { Text($0.title).tag($0.rawValue) } }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
+                }
+                DashRow(title: T.s("Test alert", "Alerta de prueba"), detail: T.s("A card like a real one; nothing is sent", "Una tarjeta como una real; no se manda nada"), symbol: "testtube.2", divider: false) {
+                    Button(T.s("Send", "Enviar")) { store.traderTest() }.controlSize(.small)
+                }
+            }
+
             // 1. calculadora
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
@@ -145,6 +160,7 @@ struct TradingPane: View {
             }
         }
         .onAppear { GalleryStore.shared.refresh(); guardState = Trading.guardState }
+        .onChange(of: alertMode) { _, _ in store.watchAlerts() }
         .onChange(of: store.tradeGuardTick) { _, _ in guardState = Trading.guardState }
     }
 

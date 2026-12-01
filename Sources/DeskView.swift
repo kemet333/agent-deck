@@ -279,9 +279,12 @@ struct AlertPill: View {
     @State private var answer = ""
     @FocusState private var focused: Bool
 
-    private var dotColor: Color { alert.permission ? Color(hex: 0xff9f0a) : alert.ask ? Color(hex: 0xff5b1f) : th.accent }
-    /// Un permiso se ve abierto siempre: hay que contestarlo.
-    private var open: Bool { hover || typing || listening || alert.permission || alert.trade != nil }
+    private var dotColor: Color {
+        if let s = alert.signal { return s.side == .sell ? Color(hex: 0xff453a) : s.side == .buy ? Color(hex: 0x32d74b) : th.accent }   // la dirección de la alerta
+        return alert.permission ? Color(hex: 0xff9f0a) : alert.ask ? Color(hex: 0xff5b1f) : th.accent
+    }
+    /// Un permiso se ve abierto siempre: hay que contestarlo. Una alerta de trading también: se lee de un vistazo.
+    private var open: Bool { hover || typing || listening || alert.permission || alert.trade != nil || alert.signal != nil }
     private var summary: String { alert.summary.isEmpty ? alert.message : alert.summary }
 
     var body: some View {
@@ -294,7 +297,7 @@ struct AlertPill: View {
                 }.frame(width: 9, height: 9)
                 Text(alert.place.isEmpty ? alert.app : alert.place)
                     .font(.system(size: 11.5, weight: .semibold)).foregroundColor(th.ink).lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: 130, alignment: .leading).fixedSize(horizontal: true, vertical: false)
+                    .frame(maxWidth: alert.signal != nil ? 240 : 130, alignment: .leading).fixedSize(horizontal: true, vertical: false)
                     .help(alert.permission ? T.s("Asks for permission", "Pide permiso") : alert.ask ? T.s("Waiting for you", "Te espera") : T.s("Done", "Ha terminado"))
                 if alert.permission {
                     Text(alert.waiting ? T.s("asks for permission", "pide permiso") : T.s("asks you in Claude", "te lo pregunta en Claude"))
@@ -322,8 +325,18 @@ struct AlertPill: View {
                 }
                 if let t = alert.trade, let enter {
                     HStack(spacing: 6) {
-                        chip((t.side == .sell ? T.s("Enter short", "Entrar short") : T.s("Enter long", "Entrar long")) + (t.risk.map { " · " + Trading.money($0) } ?? ""), "bolt.fill", primary: true, action: enter)
+                        chip(t.test == true ? (t.side == .sell ? T.s("Try short", "Probar short") : T.s("Try long", "Probar long"))
+                             : (t.side == .sell ? T.s("Enter short", "Entrar short") : T.s("Enter long", "Entrar long")) + (t.risk.map { " · " + Trading.money($0) } ?? ""), "bolt.fill", primary: true, action: enter)
                         chip(T.s("Not now", "Ahora no"), "xmark", primary: false, action: dismiss)
+                    }
+                } else if alert.signal != nil {
+                    // A mano: la orden la pones tú en TradingView
+                    HStack(spacing: 6) {
+                        chip(T.s("Open TradingView", "Abrir TradingView"), "chart.line.uptrend.xyaxis", primary: false) {
+                            if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Trading.tradingView[0]) { NSWorkspace.shared.openApplication(at: u, configuration: .init()) }
+                            dismiss()
+                        }
+                        chip(T.s("Got it", "Visto"), "checkmark", primary: false, action: dismiss)
                     }
                 } else if alert.permission {
                     HStack(spacing: 6) {

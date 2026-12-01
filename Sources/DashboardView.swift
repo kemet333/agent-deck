@@ -14,6 +14,7 @@ struct DashboardActions {
     var openFlows: () -> Void = {}
     var pauseFlow: () -> Void = {}
     var openTutorial: () -> Void = {}
+    var openTrader: () -> Void = {}
     var openAccessibility: () -> Void = {}
     var offerPack: (KeyPack) -> Void = { _ in }
     var shareKeys: () -> Void = {}

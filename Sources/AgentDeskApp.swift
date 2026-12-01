@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var voiceHotkeys: VoiceHotkeys?
     var voiceWindow: NSWindow?
     var tutorialWindow: NSWindow?
+    var traderWindow: NSWindow?
     var proWindow: NSWindow?
     var flowWindow: NSWindow?
     var dashWindow: NSWindow?
@@ -50,6 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated { self?.store.noteActivated(b) }
         }
         installHotkeys()
+        // modo trader (0.25): si estaba encendido, las alertas de TradingView se vuelven a mirar desde el arranque
+        store.watchAlerts()
         // versiones nuevas: se mira al abrir y una vez al día; si hay, se dice en el orbe y en el menú
         Updater.shared.start()
         NotificationCenter.default.addObserver(forName: Updater.foundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -87,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switch url.host {
             case "toggle": togglePanel()
             case "board", "agents": openBoard()
+            case "trader", "trading": openTrader() // agentdeck://trader: la guía de bienvenida de Kemet Automate lo abre
             case "settings": showDashboard(pane: q.first(where: { $0.name == "pane" })?.value.flatMap(DashPane.init(rawValue:)))
             case "show": panel.orderFrontRegardless(); store.collapsed = false
             case "dictate": // ?auto=1: escucha y para sola al callar (Diego OS, tras los dos chasquidos)
@@ -184,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(withTitle: T.s("Settings…", "Ajustes…"), action: #selector(openDashboard), keyEquivalent: ",")
         menu.addItem(withTitle: T.s("Agents board…", "Tablero de agentes…"), action: #selector(openBoard), keyEquivalent: "a")
         menu.items.last?.keyEquivalentModifierMask = [.control, .option]
+        menu.addItem(withTitle: T.s("Trader mode…", "Modo trader…"), action: #selector(openTrader), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: T.s("Show or hide the bar", "Mostrar u ocultar la barra"), action: #selector(togglePanel), keyEquivalent: "d")
         menu.items.last?.keyEquivalentModifierMask = [.control, .option]
@@ -243,11 +248,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             w.title = T.s("Welcome to Agent Bar", "Bienvenido a Agent Bar"); w.isReleasedWhenClosed = false
             w.contentView = NSHostingView(rootView: OnboardingView(store: store, voice: store.voice,
                 connectClaude: { [weak self] in self?.connectClaude() },
+                openTrader: { [weak self] in UserDefaults.standard.set(true, forKey: "tutorialDone"); self?.tutorialWindow?.close(); self?.openTrader() },
                 finish: { [weak self] in UserDefaults.standard.set(true, forKey: "tutorialDone"); self?.tutorialWindow?.close(); self?.store.collapsed = false; self?.panel.orderFrontRegardless() }))
             w.center(); tutorialWindow = w
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in UserDefaults.standard.set(true, forKey: "tutorialDone") }
         }
         tutorialWindow?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+    }
+    /// Modo trader (0.25): Agent Bar listo para operar en dos minutos.
+    @objc func openTrader() {
+        if traderWindow == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 680), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            w.title = T.s("Agent Bar for traders", "Agent Bar para traders"); w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: TraderSetupView(store: store,
+                openAccessibility: { [weak self] in self?.openAccessibility() },
+                openTradingSettings: { [weak self] in self?.showDashboard(pane: .trading) },
+                finish: { [weak self] in self?.traderWindow?.close(); self?.store.collapsed = false; self?.panel.orderFrontRegardless() }))
+            w.center(); traderWindow = w
+        }
+        panel.orderFrontRegardless()
+        traderWindow?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
     @objc func openVoice() {
         if voiceHotkeys?.hasTap == false && !store.voice.active { voiceHotkeys?.install() }
@@ -286,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 openFlows: { [weak self] in self?.openFlows() },
                 pauseFlow: { [weak self] in self?.pauseFlow() },
                 openTutorial: { [weak self] in self?.openTutorial() },
+                openTrader: { [weak self] in self?.openTrader() },
                 openAccessibility: { [weak self] in self?.openAccessibility() },
                 offerPack: { [weak self] p in self?.offerPack(p) },
                 shareKeys: { [weak self] in self?.shareKeys() },

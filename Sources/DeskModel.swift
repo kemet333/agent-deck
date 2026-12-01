@@ -76,6 +76,8 @@ struct AgentAlert: Equatable {
     var autopilotNote: String = ""
     /// Una orden armada que ya se ha cumplido (0.24): la tarjeta de un toque para entrar.
     var trade: Trading.ArmedOrder? = nil
+    /// Una alerta de TradingView del modo trader (0.25): la tarjeta lleva tu tamaño y el Freno, sin respuestas de chat.
+    var signal: Trading.AlertInfo? = nil
     var created = Date()
     let id = UUID()
     var title: String { ask ? T.s("\(app) is waiting for you", "\(app) te espera") : T.s("\(app) is done", "\(app) ha terminado") }
@@ -288,10 +290,11 @@ final class DeskStore: ObservableObject {
         flashNote(T.s("Armed: \(what) when ", "Armada: \(what) cuando ") + o.conditions.joined(separator: " → "), for: 5)
     }
     func disarmAll() { let n = armed.count; armed = []; flashNote(n == 0 ? T.s("No armed orders", "No hay órdenes armadas") : T.s("Disarmed (\(n))", "Desarmadas (\(n))"), for: 3) }
-    /// Mira las alertas de TradingView cada 2 s mientras haya algo armado; lo que ya estaba en pantalla al armar no cuenta.
+    /// Mira las alertas de TradingView cada 2 s mientras haya algo armado o el modo trader esté encendido (0.25);
+    /// lo que ya estaba en pantalla al empezar no cuenta.
     func watchAlerts() {
-        armed.removeAll { $0.expires < Date() }
-        guard !armed.isEmpty else { alertTimer?.invalidate(); alertTimer = nil; return }
+        if armed.contains(where: { $0.expires < Date() }) { armed.removeAll { $0.expires < Date() } }
+        guard !armed.isEmpty || Trading.alertMode != .off else { alertTimer?.invalidate(); alertTimer = nil; return }
         guard alertTimer == nil else { return }
         seenAlerts = Set(TradingAlerts.read())
         alertTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in Task { @MainActor in self?.checkAlerts() } }
@@ -299,9 +302,10 @@ final class DeskStore: ObservableObject {
     private func checkAlerts() {
         let now = TradingAlerts.read()
         let fresh = now.filter { !seenAlerts.contains($0) }
-        seenAlerts.formUnion(now)
+        if seenAlerts.count > 400 { seenAlerts = Set(now) } else { seenAlerts.formUnion(now) }
         guard !fresh.isEmpty else { if armed.contains(where: { $0.expires < Date() }) { armed.removeAll { $0.expires < Date() } }; return }
         var list = armed
+        var used = Set<String>()                        // las que completan una orden armada ya sacan su propia tarjeta
         for text in fresh {
             for i in list.indices where !list[i].done {
                 let before = list[i].met
@@ -309,10 +313,46 @@ final class DeskStore: ObservableObject {
                 if list[i].met > before && !list[i].done {
                     flashNote(T.s("Signal \(list[i].met)/\(list[i].conditions.count): ", "Señal \(list[i].met)/\(list[i].conditions.count): ") + list[i].conditions[before], for: 4)
                 }
+                if list[i].done && before < list[i].met { used.insert(text) }
             }
         }
         for o in list where o.done { offerTrade(o) }
-        armed = list.filter { !$0.done }
+        if armed != list.filter({ !$0.done }) { armed = list.filter { !$0.done } }
+        let mode = Trading.alertMode
+        if mode != .off { for text in fresh where !used.contains(text) { raiseSignal(text, mode: mode) } }
+    }
+
+    // MARK: modo trader (0.25)
+    /// La misma alerta sale a la vez en la ventana emergente y en el registro de TradingView: una sola tarjeta.
+    private var lastSignal: (title: String, at: Date)?
+    /// Una alerta nueva de TradingView → tarjeta con tu tamaño y el Freno; en Semi, con «Entrar» de un toque.
+    func raiseSignal(_ text: String, mode: Trading.AlertMode, test: Bool = false) {
+        let info = Trading.alertInfo(text)
+        if !test, let l = lastSignal, l.title == info.title, Date().timeIntervalSince(l.at) < 20 { return }
+        lastSignal = (info.title, Date())
+        var a = AgentAlert(app: "TradingView", ask: false, place: (test ? T.s("Test · ", "Prueba · ") : "") + info.title)
+        a.summary = Trading.alertContext(info, settings: Trading.orderSettings, guardSettings: Trading.guardSettings, guardState: Trading.guardState, now: Date())
+        a.signal = info
+        // «Entrar» solo si tu riesgo cubre al menos un contrato de ese símbolo (sin símbolo, lo lee del ticket al entrar)
+        let s = Trading.orderSettings
+        let fits = info.instrument.map { Trading.orderPlan(risk: s.risk, stopPoints: s.stopPoints, rr: s.rr, instrument: $0) != nil } ?? true
+        if mode == .semi || test, fits, let o = Trading.signalOrder(info, now: Date(), test: test) { a.trade = o; a.waiting = true }
+        alerts.append(a)
+        while alerts.count > 4 { let old = alerts.removeFirst(); release(old) }
+        NSSound(named: a.trade != nil ? "Glass" : "Tink")?.play()
+        DeskStore.haptic(.levelChange)
+        if collapsed { collapsed = false }
+        let id = a.id, life: Double = a.trade != nil ? 60 : 180
+        DispatchQueue.main.asyncAfter(deadline: .now() + life) { [weak self] in
+            guard let self, let late = self.alerts.first(where: { $0.id == id }) else { return }
+            self.dismissAlert(late)
+            if late.trade != nil { self.flashNote(T.s("Signal expired: nothing sent", "Señal caducada: no se ha mandado nada"), for: 4) }
+        }
+    }
+    /// «Enviar alerta de prueba»: lo mismo que una alerta real, con mercado cerrado o sin TradingView. Entrar no manda nada.
+    func traderTest() {
+        UserDefaults.standard.set(true, forKey: "traderTestDone")
+        raiseSignal(Trading.testAlert, mode: .semi, test: true)
     }
     /// Todas las condiciones cumplidas: suena y sale la tarjeta. Un toque y entra; en 60 s sin tocarla, se va.
     private func offerTrade(_ o: Trading.ArmedOrder) {
@@ -332,6 +372,18 @@ final class DeskStore: ObservableObject {
     func enterTrade(_ a: AgentAlert) {
         guard let o = a.trade else { return }
         dismissAlert(a)
+        if o.test == true {
+            // la prueba: dice lo que habría mandado con tu riesgo de ahora, sin tocar TradingView
+            let s = Trading.orderSettings
+            let side = o.side == .sell ? T.s("Sell", "Venta") : T.s("Buy", "Compra")
+            if let inst = Trading.alertInfo(o.spoken).instrument, let p = Trading.orderPlan(risk: s.risk, stopPoints: s.stopPoints, rr: s.rr, instrument: inst) {
+                flashNote(T.s("Test: it would send \(side) \(p.contracts) \(inst.symbol) · SL \(p.stopTicks) ticks", "Prueba: habría enviado \(side) \(p.contracts) \(inst.symbol) · SL \(p.stopTicks) ticks")
+                          + (p.targetTicks > 0 ? " · TP \(p.targetTicks) ticks" : "") + T.s(". Nothing sent.", ". No se ha mandado nada."), for: 7)
+            } else {
+                flashNote(T.s("Test: your stop doesn't fit your risk, so it wouldn't send anything", "Prueba: tu stop no cabe en tu riesgo, así que no mandaría nada"), for: 6)
+            }
+            return
+        }
         var settings = Trading.orderSettings
         if let r = o.risk { settings.risk = r }; if let s = o.stopPoints { settings.stopPoints = s }; if let r = o.rr { settings.rr = r }
         settings.sendAlone = true                       // el toque es la confirmación

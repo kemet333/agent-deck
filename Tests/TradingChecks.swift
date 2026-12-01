@@ -134,6 +134,41 @@ struct TradingChecks {
 
         check(Trading.isDisarm("desarma") && Trading.isDisarm("cancela las órdenes armadas") && !Trading.isDisarm("cancela la reunión"), "desarmar")
 
+        // modo trader (0.25): leer una alerta cualquiera
+        let k = Trading.alertInfo("Kemet · SMT bajista 1D · NQ1!")
+        check(k.side == .sell && k.kind == "SMT" && k.timeframe == "1D" && k.ticker == "NQ1!" && k.instrument?.symbol == "NQ", "alerta Kemet: \(k)")
+        let c = Trading.alertInfo("Kemet · CISD alcista 5m · MNQZ2026")
+        check(c.side == .buy && c.kind == "CISD" && c.timeframe == "5m" && c.instrument?.symbol == "MNQ", "CISD alcista con contrato: \(c)")
+        let g = Trading.alertInfo("NasdaqAle Model+: CISDOT- short entry on CME_MINI:MES1! 15min")
+        check(g.side == .sell && g.kind == "CISD" && g.instrument?.symbol == "MES" && g.timeframe == "15m", "alerta de otro indicador: \(g)")
+        let plain = Trading.alertInfo("Esto es un precio que cruza 21500")
+        check(plain.side == nil && plain.instrument == nil && plain.title == "Esto es un precio que cruza 21500", "sin dirección ni símbolo (y «es» no es ES): \(plain)")
+        check(Trading.alertInfo("SMT bajista y alcista NQ1!").side == nil, "las dos direcciones: no se sabe")
+        check(Trading.alertInfo("NQ1! cruza 21500").title == "NQ1! cruza 21500" && Trading.alertInfo("NQ1! cruza 21500").instrument?.symbol == "NQ", "alerta de precio: se lee entera")
+        let test = Trading.alertInfo(Trading.testAlert)
+        check(test.side == .sell && test.instrument?.symbol == "MNQ", "la alerta de prueba se entiende")
+
+        // contexto de la tarjeta: tamaño con tu riesgo y el Freno
+        let os = Trading.OrderSettings(risk: 200, stopPoints: 20, rr: 2, sendAlone: false)
+        let gs = Trading.GuardSettings(on: true, maxEntries: 3, pauseMinutes: 0)
+        let tDec = Date(timeIntervalSince1970: 1_764_600_000)
+        let ctx = Trading.alertContext(test, settings: os, guardSettings: gs, guardState: Trading.GuardState(), now: tDec)
+        check(ctx.contains("5 MNQ") && ctx.contains("80 ticks") && ctx.contains("160 ticks") && (ctx.contains("0 de 3") || ctx.contains("0 of 3")), "contexto: \(ctx)")
+        let full = Trading.GuardState(day: Trading.tradingDay(tDec), count: 3, last: tDec.addingTimeInterval(-3600))
+        let ctxStop = Trading.alertContext(test, settings: os, guardSettings: gs, guardState: full, now: tDec)
+        check(ctxStop.contains("3"), "con el Freno lleno lo dice: \(ctxStop)")
+        let wide = Trading.alertContext(k, settings: Trading.OrderSettings(risk: 100, stopPoints: 20, rr: 2, sendAlone: false), guardSettings: gs, guardState: Trading.GuardState(), now: tDec)
+        check(wide.contains("NQ") && !wide.contains("SL"), "riesgo que no cubre un contrato: \(wide)")
+
+        // semi: solo con dirección; la de prueba lo lleva marcado
+        let so = Trading.signalOrder(test, now: tDec, test: true)
+        check(so?.side == .sell && so?.done == true && so?.test == true && so?.expires == tDec.addingTimeInterval(60), "orden de un toque: \(String(describing: so))")
+        check(Trading.signalOrder(plain, now: tDec) == nil, "sin dirección no hay botón de entrar")
+        // las órdenes armadas guardadas antes de 0.25 (sin «test») se siguen leyendo
+        let old = #"[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","side":"sell","conditions":["smt"],"met":0,"created":0,"expires":9999999999,"spoken":"x"}]"#
+        let decoded = try? JSONDecoder().decode([Trading.ArmedOrder].self, from: Data(old.utf8))
+        check(decoded?.first?.test == nil && decoded?.count == 1, "órdenes armadas antiguas")
+
         if failures > 0 { print("TRADING_FAIL \(failures)"); exit(1) }
         print("TRADING_OK")
     }

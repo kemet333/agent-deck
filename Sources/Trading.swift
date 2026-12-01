@@ -204,6 +204,8 @@ enum Trading {
         var created: Date
         var expires: Date
         var spoken: String
+        /// La alerta de prueba del modo trader (0.25): entrar solo dice lo que habría mandado.
+        var test: Bool? = nil
         var done: Bool { met >= conditions.count }
     }
     private static func words(_ raw: String) -> [String] {
@@ -276,6 +278,93 @@ enum Trading {
     static func advance(_ o: ArmedOrder, alert: String) -> ArmedOrder {
         guard !o.done, alertMatches(o.conditions[o.met], alert: alert, side: o.side) else { return o }
         var n = o; n.met += 1; return n
+    }
+
+    // MARK: Modo trader (0.25, Diego 01/12/2026: Agent Bar para los fundadores de Kemet Automate)
+    /// Qué hace Agent Bar con cada alerta nueva de TradingView, haya o no órdenes armadas.
+    /// A mano: la tarjeta con tu tamaño y el Freno; entras tú. Semi: además, «Entrar» con un toque (a mercado, con tu riesgo).
+    enum AlertMode: String, CaseIterable, Identifiable {
+        case off, manual, semi
+        var id: String { rawValue }
+        var title: String {
+            switch self { case .off: return T.s("Off", "Apagado"); case .manual: return T.s("Manual", "A mano"); case .semi: return T.s("Semi", "Semi") }
+        }
+        var detail: String {
+            switch self {
+            case .off: return T.s("Alerts are only read for your armed orders.", "Las alertas solo se leen para tus órdenes armadas.")
+            case .manual: return T.s("Each alert shows up on the bar with your size and how the Brake stands. You place the order.",
+                                     "Cada alerta sale en la barra con tu tamaño y cómo va el Freno. La orden la pones tú.")
+            case .semi: return T.s("Same card, plus «Enter»: one tap sends it at market with your risk, stop and target. Untouched for 60 s, it goes away.",
+                                   "La misma tarjeta y además «Entrar»: un toque la manda a mercado con tu riesgo, tu stop y tu objetivo. Si no la tocas en 60 s, se va.")
+            }
+        }
+    }
+    static var alertMode: AlertMode { AlertMode(rawValue: UserDefaults.standard.string(forKey: "tradeAlertMode") ?? "") ?? .off }
+    /// La alerta de prueba: el formato de las alertas Kemet HTF, en micro.
+    static let testAlert = "Kemet · SMT bajista 1D · MNQ1!"
+
+    /// Lo que dice una alerta: dirección, tipo (SMT, CISD…), temporalidad y símbolo. Lo que no se reconoce queda vacío.
+    struct AlertInfo: Equatable {
+        var side: KeyText.OrderSide? = nil
+        var kind = ""
+        var timeframe = ""
+        var ticker = ""
+        var instrument: Instrument? = nil
+        var raw = ""
+        /// «SMT bajista 1D · MNQ1!»; si no se entiende nada, el principio de la alerta.
+        var title: String {
+            let dir = side.map { $0 == .sell ? T.s("bearish", "bajista") : T.s("bullish", "alcista") } ?? ""
+            let head = [kind, dir, timeframe].filter { !$0.isEmpty }.joined(separator: " ")
+            // sin tipo ni dirección («NQ1! cruza 21500»): la alerta tal cual, que es lo que dice
+            if kind.isEmpty && side == nil { return String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48)) }
+            return [head, ticker].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+    }
+    static func alertInfo(_ raw: String) -> AlertInfo {
+        var info = AlertInfo(raw: raw)
+        let w = words(raw)
+        let bear: Set<String> = ["bajista", "bearish", "short", "sell", "venta", "bajistas"], bull: Set<String> = ["alcista", "bullish", "long", "buy", "compra", "alcistas"]
+        let isBear = w.contains(where: bear.contains), isBull = w.contains(where: bull.contains)
+        if isBear != isBull { info.side = isBear ? .sell : .buy }                   // las dos a la vez: no se sabe
+        if w.contains(where: { ["smt", "ssmt"].contains($0) }) { info.kind = "SMT" }
+        else if w.contains(where: { $0.hasPrefix("cisd") }) { info.kind = "CISD" }
+        else if w.contains(where: { ["ifvg", "fvg"].contains($0) }) { info.kind = w.contains("ifvg") ? "IFVG" : "FVG" }
+        // los trozos tal cual (con mayúsculas): un símbolo va en mayúsculas («NQ1!», «MNQZ2026», «CME_MINI:ES1!»)
+        let tokens = raw.components(separatedBy: CharacterSet(charactersIn: " \t\n·,;|()[]")).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".-–")) }.filter { !$0.isEmpty }
+        if let t = tokens.first(where: { $0 == $0.uppercased() && $0.contains(where: \.isLetter) && instrument(ticketSymbol: $0) != nil }) {
+            info.ticker = t; info.instrument = instrument(ticketSymbol: t)
+        }
+        if let t = tokens.first(where: { $0.range(of: #"^\d{1,3}(m|min|H|h|D|W|M)$"#, options: .regularExpression) != nil }) {
+            info.timeframe = t.hasSuffix("min") ? String(t.dropLast(3)) + "m" : (t.hasSuffix("h") ? String(t.dropLast()) + "H" : t)
+        }
+        return info
+    }
+    /// La tarjeta de una alerta: lo que te tocaría con tu riesgo y cómo va el Freno hoy.
+    static func alertContext(_ info: AlertInfo, settings: OrderSettings, guardSettings g: GuardSettings, guardState: GuardState, now: Date) -> String {
+        var lines: [String] = []
+        let risk = money(settings.risk)
+        if let inst = info.instrument {
+            if let p = orderPlan(risk: settings.risk, stopPoints: settings.stopPoints, rr: settings.rr, instrument: inst) {
+                lines.append(T.s("Your risk \(risk): \(p.contracts) \(inst.symbol) · SL \(p.stopTicks) ticks", "Tu riesgo \(risk): \(p.contracts) \(inst.symbol) · SL \(p.stopTicks) ticks")
+                             + (p.targetTicks > 0 ? " · TP \(p.targetTicks) ticks" : ""))
+            } else {
+                lines.append(T.s("Your risk \(risk) doesn't cover one \(inst.symbol) with a \(settings.stopPoints.formatted()) pt stop", "Tu riesgo \(risk) no cubre ni 1 \(inst.symbol) con un stop de \(settings.stopPoints.formatted()) puntos"))
+            }
+        } else {
+            lines.append(T.s("Your risk \(risk) · stop \(settings.stopPoints.formatted()) pts", "Tu riesgo \(risk) · stop \(settings.stopPoints.formatted()) puntos"))
+        }
+        if case .stop(let why) = check(g, guardState, now: now) { lines.append(why) }
+        else {
+            let n = today(guardState, now: now).count
+            let done = n == 1 ? T.s("1 entry today", "1 entrada hoy") : T.s("\(n) entries today", "\(n) entradas hoy")
+            lines.append(g.on && g.maxEntries > 0 ? T.s("Brake: \(n) of \(g.maxEntries) entries today", "Freno: \(n) de \(g.maxEntries) entradas hoy") : done)
+        }
+        return lines.joined(separator: "\n")
+    }
+    /// En modo Semi, una alerta con dirección se convierte en la tarjeta de un toque (ya cumplida, caduca en 60 s).
+    static func signalOrder(_ info: AlertInfo, now: Date, test: Bool = false) -> ArmedOrder? {
+        guard let side = info.side else { return nil }
+        return ArmedOrder(side: side, conditions: [info.title], met: 1, created: now, expires: now.addingTimeInterval(60), spoken: info.raw, test: test ? true : nil)
     }
 
     struct OrderSettings: Equatable { var risk: Double; var stopPoints: Double; var rr: Double; var sendAlone: Bool }

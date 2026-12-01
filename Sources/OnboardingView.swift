@@ -9,6 +9,8 @@ struct OnboardingView: View {
     @ObservedObject var store: DeskStore
     @ObservedObject var voice: VoiceController
     let connectClaude: () -> Void
+    /// Modo trader (0.25): quien opera va directo a su configuración.
+    var openTrader: (() -> Void)? = nil
     let finish: () -> Void
 
     @State var page = 0
@@ -83,6 +85,9 @@ struct OnboardingView: View {
             permissionRow(micOK, T.s("2 · Let it hear you", "2 · Déjale oírte"), T.s("The microphone, for fn. You can skip it.", "El micrófono, para fn. Puedes saltártelo."), T.s("Allow", "Permitir")) { voice.allowApple() }
             permissionRow(store.lastSent != sentAtStart, T.s("3 · Try it", "3 · Pruébalo"), T.s("Click in any chat, hold fn and say «hello», or tap a key on the bar.", "Haz clic en cualquier chat, mantén fn y di «hola», o toca una tecla de la barra."), "") {}
             permissionRow(claudeOK, T.s("4 · Claude Code (optional)", "4 · Claude Code (opcional)"), T.s("An alert when it's done, and its permissions from the bar.", "Un aviso cuando termina y sus permisos desde la barra."), T.s("Connect…", "Conectar…"), connectClaude)
+            if let openTrader {
+                permissionRow(false, T.s("Do you trade?", "¿Operas?"), T.s("Trader mode: your TradingView alerts with your size and a Brake on overtrading.", "Modo trader: tus alertas de TradingView con tu tamaño y un Freno contra el sobretrading."), T.s("Trader mode…", "Modo trader…"), openTrader)
+            }
         }
     }
 
