@@ -2,27 +2,50 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleDisplayName</key><string>Agent Bar</string>
-  <key>CFBundleExecutable</key><string>AgentDesk</string>
-  <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundleIdentifier</key><string>com.kemetcapital.agentdesk</string>
-  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>Agent Bar</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.23.0</string>
-  <key>CFBundleVersion</key><string>26</string>
-  <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
-  <key>LSUIElement</key><true/>
-  <key>NSHighResolutionCapable</key><true/>
-  <key>NSHumanReadableCopyright</key><string>© 2026 Prompted</string>
-  <key>CFBundleURLTypes</key>
-  <array><dict>
-    <key>CFBundleURLName</key><string>com.kemetcapital.agentdesk</string>
-    <key>CFBundleURLSchemes</key><array><string>agentdeck</string></array>
-  </dict></array>
-  <key>NSMicrophoneUsageDescription</key><string>Agent Bar records while you dictate. With OpenAI voice it sends that recording to OpenAI with your API key and deletes the temporary file; you can choose Apple's on-device engine instead.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>Agent Bar transcribes what you dictate, on this Mac whenever macOS allows it, and types it into the chat. Audio is not kept.</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Agent Bar</string>
+	<key>CFBundleExecutable</key>
+	<string>AgentDesk</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.kemetcapital.agentdesk</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Agent Bar</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.25.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.kemetcapital.agentdesk</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>agentdeck</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>27</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Prompted</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Agent Bar records while you dictate. With OpenAI voice it sends that recording to OpenAI with your API key and deletes the temporary file; you can choose Apple's on-device engine instead.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Agent Bar transcribes what you dictate, on this Mac whenever macOS allows it, and types it into the chat. Audio is not kept.</string>
 </dict>
 </plist>

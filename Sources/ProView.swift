@@ -35,8 +35,8 @@ struct ProView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "checkmark.seal.fill").foregroundStyle(.green).font(.system(size: 20))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(T.s("Pro is on", "Pro activado")).fontWeight(.semibold)
-                        Text(s.email.isEmpty ? T.s("On this Mac", "En este Mac") : s.email).font(.callout).foregroundStyle(.secondary)
+                        Text(license.founderUntil != nil ? T.s("Founder Pro · Kemet Automate", "Pro de fundador · Kemet Automate") : T.s("Pro is on", "Pro activado")).fontWeight(.semibold)
+                        Text([s.email.isEmpty ? T.s("On this Mac", "En este Mac") : s.email, license.founderUntil.map { T.s("until \(License.day($0))", "hasta el \(License.day($0))") }].compactMap { $0 }.joined(separator: ", ")).font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button(T.s("Deactivate on this Mac", "Desactivar en este Mac")) { license.deactivate() }.disabled(license.working)
@@ -48,7 +48,7 @@ struct ProView: View {
                     Spacer()
                 }
                 HStack {
-                    TextField(T.s("License key from your purchase email", "Clave de licencia del correo de tu compra"), text: $key).textFieldStyle(.roundedBorder)
+                    TextField(T.s("License key, or your Kemet code (KEMET-…)", "Clave de licencia, o tu código de Kemet (KEMET-…)"), text: $key).textFieldStyle(.roundedBorder)
                     Button(T.s("Activate", "Activar")) { license.activate(key) }.disabled(license.working || key.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }

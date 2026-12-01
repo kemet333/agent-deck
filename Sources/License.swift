@@ -21,13 +21,17 @@ final class License: ObservableObject {
     /// Pro (decidido por Diego el 14/11/2026: 49 € una vez, 3 Macs). Gratis se queda con Autopilot de 3 vueltas sin objetivo.
     static let freeAutopilotTurns = 3
 
-    struct Saved: Codable { var key: String; var instance: String; var checked: Double; var valid: Bool; var email: String }
+    struct Saved: Codable { var key: String; var instance: String; var checked: Double; var valid: Bool; var email: String
+        /// Licencia de fundador de Kemet (0.25): caduca; las de Lemon Squeezy no llevan fecha.
+        var expires: Double? = nil }
 
     @Published private(set) var saved: Saved?
     @Published var message = ""
     @Published var working = false
 
-    var isPro: Bool { saved?.valid == true }
+    var isPro: Bool { saved?.valid == true && (saved?.expires.map { $0 > Date().timeIntervalSince1970 } ?? true) }
+    /// La licencia de fundador de Kemet Automate, si es la que hay.
+    var founderUntil: Date? { saved?.instance == "kemet" ? saved?.expires.map { Date(timeIntervalSince1970: $0) } : nil }
     /// Lo que la app deja usar: con `enforced` apagado, todo.
     var unlocked: Bool { !Self.enforced || isPro }
 
@@ -67,6 +71,14 @@ final class License: ObservableObject {
 
     func activate(_ raw: String) {
         let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // fundador de Kemet Automate: firmada por Kemet, se comprueba aquí mismo, sin conexión
+        if key.hasPrefix(FounderLicense.prefix) {
+            guard let g = FounderLicense.verify(key) else { message = T.s("That Kemet code isn't valid. Copy it again from kemet-capital.com/welcome.", "Ese código de Kemet no es válido. Cópialo otra vez de kemet-capital.com/welcome."); return }
+            guard g.expires > Date() else { message = T.s("That Kemet code has expired.", "Ese código de Kemet ha caducado."); return }
+            store(Saved(key: key, instance: "kemet", checked: Date().timeIntervalSince1970, valid: true, email: g.email, expires: g.expires.timeIntervalSince1970))
+            message = T.s("Founder Pro is on until \(Self.day(g.expires)).", "Pro de fundador activado hasta el \(Self.day(g.expires)).")
+            return
+        }
         guard key.count >= 8, key.count <= 200 else { message = T.s("Paste the license key from your purchase email.", "Pega la clave de licencia del correo de tu compra."); return }
         working = true; message = T.s("Activating…", "Activando…")
         let name = (Host.current().localizedName ?? "Mac").prefix(60)
@@ -86,8 +98,14 @@ final class License: ObservableObject {
         }
     }
 
+    static func day(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: T.es ? "es_ES" : "en_US"); f.dateStyle = .long; f.timeStyle = .none
+        return f.string(from: d)
+    }
+
     func deactivate() {
         guard let s = saved else { return }
+        if s.instance == "kemet" { store(nil); message = T.s("Founder Pro removed from this Mac.", "Pro de fundador quitado de este Mac."); return }
         working = true
         Task {
             _ = await post("deactivate", ["license_key": s.key, "instance_id": s.instance])
@@ -98,7 +116,7 @@ final class License: ObservableObject {
 
     /// Una vez al día: si Lemon Squeezy dice que ya no vale (reembolso, desactivada), se apaga; sin conexión, sigue.
     func refreshIfNeeded() {
-        guard let s = saved, Date().timeIntervalSince1970 - s.checked > 86_400 else { return }
+        guard let s = saved, s.instance != "kemet", Date().timeIntervalSince1970 - s.checked > 86_400 else { return }
         Task {
             guard let j = await post("validate", ["license_key": s.key, "instance_id": s.instance]) else { return }
             var n = s; n.checked = Date().timeIntervalSince1970; n.valid = (j["valid"] as? Bool == true) && ours(j)

@@ -34,3 +34,6 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$voice_test_
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$voice_test_dir/modules" \
  "$project_dir/Sources/BoardCore.swift" "$project_dir/Sources/BoardPty.swift" "$project_dir/Sources/BoardEngine.swift" "$project_dir/Tests/BoardChecks.swift" -o "$voice_test_dir/board-checks"
 "$voice_test_dir/board-checks"
+xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$voice_test_dir/modules" \
+ "$project_dir/Sources/FounderLicense.swift" "$project_dir/Tests/LicenseChecks.swift" -o "$voice_test_dir/license-checks"
+"$voice_test_dir/license-checks"

@@ -91,6 +91,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case "toggle": togglePanel()
             case "board", "agents": openBoard()
             case "trader", "trading": openTrader() // agentdeck://trader: la guía de bienvenida de Kemet Automate lo abre
+            case "license": // agentdeck://license?key=KEMET-…: el botón «Activar en Agent Bar» del onboarding de Kemet Automate
+                if let k = q.first(where: { $0.name == "key" })?.value {
+                    License.shared.activate(k)
+                    showDashboard(pane: .pro)
+                    store.flashNote(License.shared.message, for: 5)
+                }
             case "settings": showDashboard(pane: q.first(where: { $0.name == "pane" })?.value.flatMap(DashPane.init(rawValue:)))
             case "show": panel.orderFrontRegardless(); store.collapsed = false
             case "dictate": // ?auto=1: escucha y para sola al callar (Diego OS, tras los dos chasquidos)
