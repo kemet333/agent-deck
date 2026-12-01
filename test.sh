@@ -37,3 +37,6 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$voice_test_
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$voice_test_dir/modules" \
  "$project_dir/Sources/FounderLicense.swift" "$project_dir/Tests/LicenseChecks.swift" -o "$voice_test_dir/license-checks"
 "$voice_test_dir/license-checks"
+xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$voice_test_dir/modules" \
+ "$project_dir/Sources/Strings.swift" "$project_dir/Sources/Keys.swift" "$project_dir/Sources/Autopilot.swift" "$project_dir/Sources/Trading.swift" "$project_dir/Sources/DeskKey.swift" "$project_dir/Sources/Copilot.swift" "$project_dir/Tests/CopilotChecks.swift" -o "$voice_test_dir/copilot-checks"
+"$voice_test_dir/copilot-checks"
