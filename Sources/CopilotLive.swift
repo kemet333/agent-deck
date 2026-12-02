@@ -135,7 +135,11 @@ final class CopilotLive: ObservableObject {
             p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false; p.level = .floating
             p.ignoresMouseEvents = true; p.isReleasedWhenClosed = false
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-            p.contentView = NSHostingView(rootView: GammaRailView(live: self))
+            // Sin esto, NSHostingView ajusta el panel a su tamaño ideal (136×713): las etiquetas de los niveles se quedan a
+            // cero de ancho y sobra medio riel. El marco lo decide placeRail, no la vista.
+            let host = NSHostingView(rootView: GammaRailView(live: self))
+            host.sizingOptions = []
+            p.contentView = host
             rail = p
         }
         if railFrame != frame { rail?.setFrame(frame, display: true); railFrame = frame }
