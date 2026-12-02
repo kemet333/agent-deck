@@ -131,6 +131,7 @@ struct DoctorPane: View {
         case .sendCrash: if let c = input.crash, let u = Doctor.crashMail(c) { NSWorkspace.shared.open(u) }
         case .dismissCrash: DoctorLive.dismissedCrash = Date()
         case .reinstall: if let u = URL(string: "https://getagentbar.com") { NSWorkspace.shared.open(u) }
+        case .screenRecording: CGRequestScreenCaptureAccess(); DoctorLive.openPrivacy("Privacy_ScreenCapture")
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { load() }
     }

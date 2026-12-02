@@ -40,6 +40,8 @@ enum DoctorLive {
         i.update = Updater.shared.available?.version
         i.dataWritable = writable()
         i.crash = latestCrash(after: dismissedCrash)
+        i.recordTrades = TradeRecorder.enabled
+        i.screenRecording = CGPreflightScreenCaptureAccess()
         return i
     }
     private static func perm(_ s: AVAuthorizationStatus) -> Doctor.Perm {

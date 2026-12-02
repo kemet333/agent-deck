@@ -420,6 +420,7 @@ final class DeskStore: ObservableObject {
                 let what = (side == .buy ? T.s("Buy", "Compra") : T.s("Sell", "Venta")) + " \(r.plan.contracts) \(r.symbol) · SL \(r.plan.stopTicks) ticks" + (r.plan.targetTicks > 0 ? " · TP \(r.plan.targetTicks) ticks" : "")
                 if r.sent {
                     if case .go(let st) = Trading.check(Trading.guardSettings, Trading.guardState, now: Date()) { Trading.guardState = st; self?.tradeGuardTick += 1 }
+                    TradeRecorder.shared.entrySent()
                     self?.flashNote(T.s("Sent: ", "Enviada: ") + what, for: 5)
                 } else {
                     self?.flashNote(T.s("Ready, check it and press the button: ", "Lista, revísala y pulsa el botón: ") + what, for: 6)
@@ -494,6 +495,7 @@ final class DeskStore: ObservableObject {
                     }
                 }
                 Sender.tap(CGKeyCode(combo.key), flags: CGEventFlags(rawValue: combo.flags))
+                if Trading.isEntry(combo), apps.contains(where: Trading.entryApps.contains) { TradeRecorder.shared.entrySent() }
                 let f = DateFormatter(); f.dateFormat = "HH:mm"; self.lastSent = "\(f.string(from: Date())) · \(combo.label)"
                 if steps.count == 1 { self.markDone() }
                 else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.sendSteps(Array(steps.dropFirst()), enter: enter, apps: apps) } }
