@@ -274,3 +274,22 @@ section{scroll-margin-top:90px}
 .founder{grid-column:1/-1;margin-top:8px;padding:22px 24px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:18px;background:color-mix(in srgb,currentColor 5%,transparent)}
 .founder p{margin:12px 0 16px;max-width:62ch}
 .founder code{font-family:ui-monospace,'JetBrains Mono',monospace;font-size:.92em;padding:1px 6px;border-radius:6px;background:color-mix(in srgb,currentColor 12%,transparent)}
+
+/* Trader mode, armed orders, copilot (02/12/2026) */
+.c-alert{grid-column:span 7;grid-row:span 2}
+.c-armed{grid-column:span 5;grid-row:span 2}
+.c-cop{grid-column:span 7}
+.c-rec{grid-column:span 5}
+.c-armed .sclist{margin-top:auto}
+.acard{margin-top:auto;border-radius:18px;padding:16px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line-2),0 18px 40px -24px rgba(0,0,0,.35);display:grid;gap:12px;font-family:var(--mono);font-size:12.5px;max-width:440px;width:100%}
+.acard__top{display:flex;align-items:center;gap:8px;color:var(--mute)}
+.acard__top b{font-weight:500;color:var(--ink-2)}
+.acard__dot{width:8px;height:8px;border-radius:50%;background:var(--sell)}
+.acard__t{margin-left:auto;font-variant-numeric:tabular-nums}
+.acard__msg{font-family:var(--sans);font-size:17px;font-weight:600;color:var(--ink)}
+.acard__grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.acard__grid small{display:block;color:var(--mute);font-size:11px;margin-bottom:2px}
+.acard__grid b{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+.acard__btns{display:grid;grid-template-columns:1fr auto;gap:8px;font-family:var(--sans);font-size:14px;font-weight:600}
+.acard__go{background:var(--sell);color:#fff;border-radius:12px;padding:10px 14px;text-align:center}
+.acard__no{border-radius:12px;padding:10px 14px;color:var(--ink-2);box-shadow:inset 0 0 0 1px var(--line-2)}

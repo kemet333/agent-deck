@@ -435,6 +435,33 @@ footer a{border-bottom:1px solid transparent;transition:border-color .3s var(--e
 .qa details[open] summary i{transform:rotate(45deg);background:var(--accent);color:var(--accent-ink)}
 .qa summary:hover i{background:var(--line-2)}
 .qa details p{margin:0;padding:0 48px 24px 2px;color:var(--ink-2);font-size:16px}
+
+/* Agent Bar for traders band (02/12/2026) */
+.trd{padding:0 0 110px}
+.trd__card{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:44px;align-items:center;border-radius:var(--r-lg);padding:48px;background:#0f1012;color:#e9e9e6;box-shadow:0 30px 80px -50px rgba(0,0,0,.6);transition:transform .6s var(--spring)}
+.trd__card:hover{transform:translateY(-3px)}
+.trd__eye{display:inline-flex;align-items:center;gap:8px;font:500 12.5px var(--mono);color:#8b8b90;text-transform:uppercase;letter-spacing:.06em}
+.trd__eye i{width:8px;height:8px;border-radius:50%;background:#17a34a;box-shadow:0 0 0 4px rgba(23,163,74,.18)}
+.trd h2{font-size:clamp(32px,3.6vw,50px);line-height:1.02;margin:14px 0 14px;color:#f1f1ef}
+.trd p{color:#c2c2c0;max-width:52ch}
+.trd__list{list-style:none;padding:0;margin:24px 0 30px;display:grid;gap:10px;font-size:15px;color:#e9e9e6}
+.trd__list li{display:flex;gap:10px;align-items:center}
+.trd__list i{color:#4ade80;font-size:18px}
+.trd__cta{display:inline-flex;align-items:center;gap:12px;font-weight:600;padding:6px 6px 6px 20px;border-radius:999px;background:#f1f1ef;color:#121213}
+.trd__cta .ic{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#17a34a;color:#fff;font-size:17px;transition:transform .5s var(--spring)}
+.trd__card:hover .trd__cta .ic{transform:translateX(3px)}
+.trd__card2{border-radius:18px;padding:18px;background:#17181b;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);display:grid;gap:14px;font:12.5px var(--mono)}
+.trd__top{display:flex;align-items:center;gap:8px;color:#8b8b90}.trd__top b{font-weight:500;color:#c2c2c0}
+.trd__dot{width:8px;height:8px;border-radius:50%;background:#e5484d}
+.trd__t{margin-left:auto;font-variant-numeric:tabular-nums}
+.trd__msg{font:600 18px var(--sans);color:#f1f1ef}
+.trd__grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px}
+.trd__grid small{display:block;color:#8b8b90;font-size:11px;margin-bottom:2px}
+.trd__grid b{font-weight:500;color:#e9e9e6;font-variant-numeric:tabular-nums}
+.trd__btns{display:grid;grid-template-columns:1fr auto;gap:8px;font:600 14px var(--sans)}
+.trd__go{background:#e5484d;color:#fff;border-radius:12px;padding:11px 14px;text-align:center}
+.trd__no{border-radius:12px;padding:11px 14px;color:#c2c2c0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+@media (max-width:900px){.trd__card{grid-template-columns:1fr;padding:28px;gap:28px}.trd{padding-bottom:70px}}
 </style>
 </head>
 <body>
@@ -445,7 +472,7 @@ footer a{border-bottom:1px solid transparent;transition:border-color .3s var(--e
     <svg viewBox="0 0 32 32" aria-hidden="true"><rect class="bar" x="1" y="9" width="30" height="14" rx="7"/><circle class="dot" cx="8" cy="16" r="2"/><circle class="dot" cx="14" cy="16" r="2"/><rect class="key" x="19" y="12" width="9" height="8" rx="4"/></svg>
     Agent Bar
   </a>
-  <div class="nav__links"><a href="#features">Features</a><a href="packs/">Packs</a><a href="#pricing">Pricing</a><a href="#pad">Pad</a><a href="#faq">FAQ</a></div>
+  <div class="nav__links"><a href="#features">Features</a><a href="packs/">Packs</a><a href="trading/">Traders</a><a href="#pricing">Pricing</a><a href="#pad">Pad</a><a href="#faq">FAQ</a></div>
   <a class="btn btn--sm" href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg">Download for Mac<span class="ic"><i class="ph ph-arrow-down"></i></span></a>
 </nav>
 
@@ -597,6 +624,38 @@ footer a{border-bottom:1px solid transparent;transition:border-color .3s var(--e
   </section>
 
 
+  <section class="trd" id="traders">
+    <div class="wrap">
+      <a class="trd__card rv" href="trading/">
+        <div class="trd__copy">
+          <div class="trd__eye"><i></i>Agent Bar for traders</div>
+          <h2>Trade with it, too.</h2>
+          <p>The same one key, for futures on TradingView. Orders sized to your risk before you press, alerts you take in one tap, and a Brake for the days you'd rather stop.</p>
+          <ul class="trd__list">
+            <li><i class="ph ph-lightning"></i>One-key orders with your stop and target</li>
+            <li><i class="ph ph-bell-ringing"></i>Your TradingView alerts, sized, one tap to enter</li>
+            <li><i class="ph ph-microphone"></i>Orders by voice, or armed to wait for your alerts</li>
+            <li><i class="ph ph-hand-palm"></i>The Brake: max entries, pause, done for today</li>
+            <li><i class="ph ph-chart-line-up"></i>Kemet copilot: gamma levels and news over your chart</li>
+          </ul>
+          <span class="trd__cta">See Agent Bar for traders<span class="ic"><i class="ph ph-arrow-right"></i></span></span>
+        </div>
+        <div class="trd__card2" aria-hidden="true">
+          <div class="trd__top"><span class="trd__dot"></span><b>TradingView alert</b><span class="trd__t">0:58</span></div>
+          <div class="trd__msg">Bearish SMT 1D · MNQ1!</div>
+          <div class="trd__grid">
+            <div><small>Size</small><b>4 MNQ</b></div>
+            <div><small>Risk</small><b>$480</b></div>
+            <div><small>Stop · Target</small><b>60 · 120 ticks</b></div>
+            <div><small>Brake today</small><b>1 of 3</b></div>
+          </div>
+          <div class="trd__btns"><span class="trd__go">Enter short</span><span class="trd__no">Not now</span></div>
+        </div>
+      </a>
+    </div>
+  </section>
+
+
   <section class="plans" id="pricing">
     <div class="wrap">
       <h2 class="rv">Free to start.</h2>
@@ -609,7 +668,7 @@ footer a{border-bottom:1px solid transparent;transition:border-color .3s var(--e
             <li><i class="ph ph-check"></i>Talk with any key you choose: Mac dictation, or OpenAI with your key</li>
             <li><i class="ph ph-check"></i>Alerts and permissions from Claude Code, right in the bar</li>
             <li><i class="ph ph-check"></i>Autopilot for 3 turns, and the Mac stays awake while agents work</li>
-            <li><i class="ph ph-check"></i>Key packs, teams you join, and the Trader pack for TradingView</li>
+            <li><i class="ph ph-check"></i>Key packs, teams you join, and Trader packs for TradingView and Tradovate</li>
             <li><i class="ph ph-check"></i>No account, open source</li>
           </ul>
           <a class="btn" href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg">Download for Mac<span class="ic"><i class="ph ph-arrow-down"></i></span></a>
@@ -623,7 +682,7 @@ footer a{border-bottom:1px solid transparent;transition:border-color .3s var(--e
             <li><i class="ph ph-check"></i>The agents board: Claude Code, Codex and Gemini side by side</li>
             <li><i class="ph ph-check"></i>Per-agent queues and team files you run</li>
             <li><i class="ph ph-check"></i>Voice included, no API key needed</li>
-            <li><i class="ph ph-check"></i>Coming: approvals from your phone, daily recap, Tradovate</li>
+            <li><i class="ph ph-check"></i>Coming: approvals from your phone, daily recap</li>
           </ul>
           <a class="btn" href="mailto:hello@workwithprompted.com?subject=Agent%20Bar%20Pro%20%C2%B7%20Waitlist">Join the waitlist<span class="ic"><i class="ph ph-arrow-up-right"></i></span></a>
         </div></article>
