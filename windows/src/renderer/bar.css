@@ -1,0 +1,36 @@
+/* La barra: cristal oscuro, como la de getagentbar.com; Segoe UI Variable, la letra de Windows 11. */
+:root { color-scheme: dark; --glass: rgba(24, 22, 21, .82); --line: rgba(255,255,255,.10); --ink: #f2ede8; --dim: #a39d97; --accent: #e8673a; --rec: #ff4d4f; }
+* { box-sizing: border-box; margin: 0; }
+html, body, #root { height: 100%; background: transparent; overflow: hidden; user-select: none; }
+body { font: 13px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: default; -webkit-app-region: no-drag; }
+.wrap { height: 100%; display: flex; align-items: center; justify-content: center; padding: 8px; }
+.pill { height: 52px; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 4px; border-radius: 26px; background: var(--glass);
+  border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06); backdrop-filter: blur(24px); white-space: nowrap; }
+.grip { -webkit-app-region: drag; width: 14px; height: 36px; display: grid; place-content: center; gap: 3px; opacity: .45; }
+.grip span { width: 3px; height: 3px; border-radius: 50%; background: var(--ink); }
+.group { display: flex; align-items: center; gap: 4px; }
+.sep { width: 1px; height: 26px; background: var(--line); margin: 0 4px; display: inline-block; }
+.key { height: 38px; display: flex; align-items: center; gap: 7px; padding: 0 12px; border-radius: 19px; transition: background .12s, transform .08s; }
+.key:hover { background: rgba(255,255,255,.08); }
+.key.down { background: rgba(255,255,255,.16); transform: scale(.97); }
+.key svg { color: var(--dim); }
+.key kbd { font: 600 10px/1 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--dim); border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px; }
+.tool { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 17px; color: var(--dim); position: relative; }
+.tool:hover { background: rgba(255,255,255,.08); color: var(--ink); }
+.dot { position: absolute; top: 7px; right: 7px; width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
+.mic { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 19px; background: rgba(255,255,255,.07); position: relative; }
+.mic:hover { background: rgba(255,255,255,.12); }
+.mic.listening { background: var(--rec); color: #fff; box-shadow: 0 0 0 calc(var(--lvl) * 7px) rgba(255,77,79,.28); transition: box-shadow .06s; }
+.mic.working { color: var(--accent); }
+.note { padding: 0 14px; max-width: 640px; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.note.dim { color: var(--dim); }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.orb-wrap { height: 100%; display: grid; place-items: center; -webkit-app-region: drag; }
+.orb { width: 48px; height: 48px; border-radius: 24px; display: grid; place-items: center; background: var(--glass); border: 1px solid var(--line);
+  box-shadow: 0 6px 18px rgba(0,0,0,.4); -webkit-app-region: no-drag; }
+.orb:hover { background: rgba(40,37,35,.92); }
+.orb.listening { background: var(--rec); box-shadow: 0 0 0 calc(var(--lvl) * 7px) rgba(255,77,79,.28); }
+.orb .mark { width: 22px; height: 12px; border: 1.6px solid var(--ink); border-radius: 6px; position: relative; }
+.orb .mark::after { content: ""; position: absolute; right: 2px; top: 2px; width: 5px; height: 5px; border-radius: 3px; background: var(--accent); }

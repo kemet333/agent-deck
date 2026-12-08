@@ -1,0 +1,48 @@
+# Agent Bar para Windows: pruebas, prueba de humo y el instalador (.exe, NSIS, x64) como artefacto descargable.
+# No publica nada: el release lo hace Diego a mano con el .exe de aquí.
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths: ['windows/**', 'board/**', '.github/workflows/windows.yml']
+  pull_request:
+    paths: ['windows/**', 'board/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - run: npm ci
+      - name: Electron binary (downloaded on first use otherwise)
+        run: node node_modules/electron/install.js
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Smoke test (dev)
+        run: npm run smoke
+      - name: Installer
+        run: npx electron-builder --win nsis --x64 --publish never
+      - name: Smoke test (packaged app, native modules inside the asar)
+        run: node smoke.mjs "release/win-unpacked/AgentBar.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgentBar-Setup-windows-x64
+          path: windows/release/AgentBar-Setup.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-screenshots
+          path: windows/smoke-out/
