@@ -401,6 +401,10 @@ async function smoke(out: string) {
   const fs = await import('node:fs')
   fs.mkdirSync(out, { recursive: true })
   const errors: string[] = []
+  // cada paso queda escrito al momento, y si algo se cuelga, a los 90 s se dice dónde y se sale
+  let step = 'start'
+  const mark = (s: string) => { step = s; fs.appendFileSync(path.join(out, 'steps.txt'), s + '\n') }
+  setTimeout(() => { fs.writeFileSync(path.join(out, 'smoke.txt'), 'TIMEOUT at ' + step + '\n' + errors.join('\n')); app.exit(1) }, 90_000)
   const watch = (w: BrowserWindow | null, name: string) => w?.webContents.on('console-message', (e: any) => { if (e.level === 'error') errors.push(`${name}: ${e.message}`) })
   const shot = async (w: BrowserWindow | null, name: string) => { if (!w) { errors.push(name + ': no window'); return } fs.writeFileSync(path.join(out, name + '.png'), (await w.webContents.capturePage()).toPNG()) }
   const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -409,18 +413,23 @@ async function smoke(out: string) {
   openBoard(); watch(boardWin, 'board'); await wait(2500); await shot(boardWin, 'board')
   const text = await boardWin?.webContents.executeJavaScript('document.body.innerText.length') ?? 0
   if (!text) errors.push('board: empty page')
+  mark('license')
   const r = await activate('KEMET-abc', 'smoke'); if (r.keep) errors.push('license: junk accepted')
   if (process.platform === 'win32') {
     // los módulos nativos dentro del instalador: koffi (Win32) y node-pty (ConPTY)
+    mark('koffi')
     try { if (!win.available()) errors.push('koffi: not loaded') } catch (e: any) { errors.push('koffi: ' + e.message) }
     try { void win.foreground() } catch (e: any) { errors.push('foreground: ' + e.message) }
+    mark('node-pty')
     try {
       const pty = require('@lydell/node-pty')
       const out = await new Promise<string>(res => { let o = ''; const p = pty.spawn('cmd.exe', ['/c', 'echo pty-ok'], { cols: 80, rows: 10 }); p.onData((d: string) => { o += d }); p.onExit(() => res(o)); setTimeout(() => res(o), 8000) })
       if (!out.includes('pty-ok')) errors.push('node-pty: no output')
     } catch (e: any) { errors.push('node-pty: ' + e.message) }
+    mark('uiohook')
     try { require('uiohook-napi') } catch (e: any) { errors.push('uiohook: ' + e.message) }
   }
+  mark('done')
   fs.writeFileSync(path.join(out, 'smoke.txt'), errors.length ? errors.join('\n') : 'SMOKE_OK')
   console.log(errors.length ? 'SMOKE_FAIL\n' + errors.join('\n') : 'SMOKE_OK')
   app.exit(errors.length ? 1 : 0)

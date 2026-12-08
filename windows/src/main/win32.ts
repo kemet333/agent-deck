@@ -51,7 +51,7 @@ function load(): Native | null {
 }
 
 /** ¿Carga user32 por koffi? (la prueba de humo lo comprueba en el instalador de Windows; aquí sí lanza el error). */
-export function available(): boolean { native = null; return load() !== null }
+export function available(): boolean { return load() !== null }
 
 /** HWND vivos que hemos visto, por dirección (para devolver el foco a una ventana concreta). */
 const seen = new Map<bigint, unknown>()
