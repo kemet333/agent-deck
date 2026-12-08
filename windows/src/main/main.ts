@@ -1,0 +1,430 @@
+import { BrowserWindow, Menu, Notification, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, screen, session, shell } from 'electron'
+import os from 'node:os'
+import path from 'node:path'
+import { T, setLanguage } from '../core/i18n'
+import * as KT from '../core/keyText'
+import { DeskKey, allows, exeBase, installPack, ruleName, traderPacks } from '../core/keys'
+import { activate, founderUntil, isPro, lemonPost, longDay } from '../core/license'
+import { validKey } from '../core/voice'
+import { BoardEngine } from './boardEngine'
+import { CopilotLive } from './copilotLive'
+import { Dictation } from './dictation'
+import { installHoldToTalk } from './holdToTalk'
+import { pressCombo, selection, sendText, userClipboard } from './sender'
+import * as store from './store'
+import { TraderGuard } from './traderGuard'
+import { checkForUpdate } from './updater'
+import * as win from './win32'
+
+const ROOT = path.join(__dirname, '..')
+const asset = (...p: string[]) => path.join(ROOT, ...p)
+
+let bar: BrowserWindow | null = null
+let settingsWin: BrowserWindow | null = null
+let boardWin: BrowserWindow | null = null
+let tray: Tray | null = null
+let keys: DeskKey[] = []
+let note = ''
+let noteTimer: NodeJS.Timeout | null = null
+let voiceState: 'idle' | 'listening' | 'working' = 'idle'
+let update: { version: string; url: string } | null = null
+let board: BoardEngine | null = null
+let copilot: CopilotLive | null = null
+let guard: TraderGuard
+let dictation: Dictation
+
+// MARK: una sola copia, y agentdeck:// (el botón «Activar en Agent Bar» de kemet-capital.com/welcome)
+
+// AGENTBAR_USER_DATA: otra carpeta de datos (pruebas, y para no tocar nada al probar en un Mac)
+if (process.env.AGENTBAR_USER_DATA) app.setPath('userData', process.env.AGENTBAR_USER_DATA)
+if (!app.requestSingleInstanceLock()) app.quit()
+// solo en Windows: en un Mac de desarrollo agentdeck:// es de la Agent Bar de verdad
+if (process.platform === 'win32') {
+  if (process.defaultApp) app.setAsDefaultProtocolClient('agentdeck', process.execPath, [path.resolve(process.argv[1] ?? '.')])
+  else app.setAsDefaultProtocolClient('agentdeck')
+}
+app.on('second-instance', (_e, argv) => {
+  const url = argv.find(a => a.startsWith('agentdeck://'))
+  if (url) openURL(url); else showBar()
+})
+
+function flashNote(text: string, seconds = 4) {
+  note = text
+  if (noteTimer) clearTimeout(noteTimer)
+  noteTimer = setTimeout(() => { note = ''; pushState() }, seconds * 1000)
+  pushState()
+}
+
+function pushState() {
+  const s = state()
+  for (const w of [bar, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send('state', s)
+}
+
+function state() {
+  const s = store.getSettings()
+  const lic = store.loadLicense()
+  return {
+    version: app.getVersion(), keys, note, voiceState, update,
+    settings: s,
+    hasOpenAIKey: !!store.readSecret('openai'),
+    license: { pro: isPro(lic), email: lic?.email ?? '', founderUntil: founderUntil(lic) ? longDay(founderUntil(lic)!) : null, kind: lic ? (lic.instance === 'kemet' ? 'founder' : 'pro') : null },
+    copilot: copilot?.status() ?? { connected: false, problem: null, markets: [], symbol: null },
+    guard: guard?.summary() ?? null,
+    packs: traderPacks().map(p => ({ id: p.id, name: p.name, about: p.about, installed: p.keys.every(k => keys.some(x => x.text === k.text && JSON.stringify(x.apps) === JSON.stringify(k.apps))) })),
+    rules: Object.fromEntries(keys.flatMap(k => k.apps).map(r => [r, ruleName(r)])),
+    previews: Object.fromEntries(keys.map(k => [k.id, KT.preview(k.text)])),
+  }
+}
+
+// MARK: ventanas
+
+function webPrefs(preload: string) {
+  return { preload: asset('dist', preload), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
+}
+
+function barBounds(collapsed: boolean, width = 620) {
+  const s = store.getSettings()
+  const wa = screen.getPrimaryDisplay().workArea
+  const w = collapsed ? 64 : Math.min(width, wa.width - 32), h = collapsed ? 64 : 72
+  const x = s.barX ?? Math.round(wa.x + (wa.width - w) / 2)
+  const y = s.barY ?? (wa.y + wa.height - h - 18)
+  // si la pantalla cambió y quedó fuera, vuelve abajo al centro
+  const inside = screen.getAllDisplays().some(d => x >= d.workArea.x - 20 && y >= d.workArea.y - 20 && x + 40 <= d.workArea.x + d.workArea.width && y + 40 <= d.workArea.y + d.workArea.height)
+  return inside ? { x, y, width: w, height: h } : { x: Math.round(wa.x + (wa.width - w) / 2), y: wa.y + wa.height - h - 18, width: w, height: h }
+}
+
+function createBar() {
+  const s = store.getSettings()
+  bar = new BrowserWindow({
+    ...barBounds(s.collapsed), frame: false, transparent: true, resizable: false, movable: true, minimizable: false, maximizable: false,
+    alwaysOnTop: true, skipTaskbar: true, focusable: false, hasShadow: false, show: false, title: 'Agent Bar', backgroundColor: '#00000000',
+    webPreferences: webPrefs('preload.js'),
+  })
+  bar.setAlwaysOnTop(true, 'screen-saver')
+  bar.setVisibleOnAllWorkspaces(true)
+  bar.loadFile(asset('dist', 'renderer', 'bar.html'))
+  bar.once('ready-to-show', () => bar?.showInactive())
+  bar.on('moved', () => { if (!bar) return; const b = bar.getBounds(); store.setSettings({ barX: b.x, barY: b.y }) })
+  bar.on('closed', () => { bar = null })
+}
+
+function showBar() {
+  if (!bar) createBar()
+  bar?.showInactive()
+  if (store.getSettings().collapsed) setCollapsed(false)
+}
+
+function setCollapsed(collapsed: boolean) {
+  store.setSettings({ collapsed })
+  if (bar) {
+    const before = bar.getBounds(), next = barBounds(collapsed, before.width)
+    // al plegar, el orbe queda donde estaba el centro de la barra
+    const cx = before.x + before.width / 2
+    bar.setBounds({ ...next, x: Math.round(cx - next.width / 2), y: before.y + before.height - next.height })
+  }
+  pushState()
+}
+
+function toggleBar() {
+  if (!bar || !bar.isVisible()) { showBar(); return }
+  setCollapsed(!store.getSettings().collapsed)
+}
+
+function openSettings(pane = 'keys') {
+  if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.show(); settingsWin.focus(); settingsWin.webContents.send('pane', pane); return }
+  settingsWin = new BrowserWindow({
+    width: 900, height: 680, minWidth: 760, minHeight: 540, title: T.s('Agent Bar Settings', 'Ajustes de Agent Bar'), show: false,
+    autoHideMenuBar: true, backgroundMaterial: 'mica', backgroundColor: '#00000000', icon: asset('build', 'icon.png'),
+    webPreferences: webPrefs('preload.js'),
+  })
+  settingsWin.removeMenu()
+  settingsWin.loadFile(asset('dist', 'renderer', 'settings.html'), { hash: pane })
+  settingsWin.once('ready-to-show', () => settingsWin?.show())
+  settingsWin.on('closed', () => { settingsWin = null })
+}
+
+function openBoard() {
+  if (boardWin && !boardWin.isDestroyed()) { boardWin.show(); boardWin.focus(); return }
+  if (!board) {
+    board = new BoardEngine({ dataDir: store.dir(), emit: (ev, data) => queueBoard(ev, data), activityFile: () => null })
+    board.start()
+  }
+  boardWin = new BrowserWindow({
+    width: 1280, height: 820, minWidth: 820, minHeight: 520, title: T.s('Agents', 'Agentes'), show: false, autoHideMenuBar: true,
+    backgroundColor: '#100f0e', icon: asset('build', 'icon.png'), titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#100f0e', symbolColor: '#ece6df', height: 46 },
+    webPreferences: webPrefs('boardPreload.js'),
+  })
+  boardWin.removeMenu()
+  boardWin.loadFile(asset('dist', 'board', 'index.html'))
+  boardWin.once('ready-to-show', () => boardWin?.show())
+  boardWin.on('closed', () => { boardWin = null })
+}
+
+let boardBatch: [string, string][] = []
+let boardTimer: NodeJS.Timeout | null = null
+function queueBoard(ev: string, data: string) {
+  boardBatch.push([ev, data])
+  if (boardTimer) return
+  boardTimer = setTimeout(() => {
+    boardTimer = null
+    const batch = boardBatch; boardBatch = []
+    if (boardWin && !boardWin.isDestroyed()) boardWin.webContents.executeJavaScript(`window.__boardEvents && window.__boardEvents(${JSON.stringify(batch)})`).catch(() => {})
+  }, 30)
+}
+
+// MARK: las teclas
+
+/** ¿Es una de nuestras ventanas la de delante? Entonces no hay chat al que escribir. */
+function isOurs(fg: win.Foreground | null) { return !!fg && (fg.pid === process.pid || exeBase(fg.exe) === exeBase(process.execPath)) }
+
+async function runKey(k: DeskKey, text = k.text) {
+  const fg = win.foreground()
+  if (process.platform !== 'win32') { flashNote('Windows only'); return }
+  if (!fg || isOurs(fg)) { flashNote(T.s('Click in your chat first, then the key.', 'Haz clic antes en tu chat y luego en la tecla.')); return }
+  if (!allows(k.apps, fg.exe, fg.title)) {
+    flashNote(T.s(`«${k.label}» only works with ${k.apps.map(ruleName).join(', ')} in front.`, `«${k.label}» solo funciona con ${k.apps.map(ruleName).join(', ')} delante.`)); return
+  }
+  const vars = KT.uses(text)
+  const now = new Date()
+  const values: Partial<Record<KT.Var, string>> = {
+    clipboard: vars.has('clipboard') ? await userClipboard() : '',
+    selection: vars.has('selection') ? await selection() : '',
+    app: path.basename(fg.exe, '.exe'), file: fg.title,
+    date: now.toLocaleDateString(T.es ? 'es-ES' : 'en-US'), time: now.toLocaleTimeString(T.es ? 'es-ES' : 'en-US', { hour: '2-digit', minute: '2-digit' }),
+  }
+  const steps = KT.steps(KT.fill(text, values))
+  for (const [i, st] of steps.entries()) {
+    if (st.wait > 0) await new Promise(r => setTimeout(r, st.wait * 1000))
+    else if (i > 0) await new Promise(r => setTimeout(r, 500))
+    if (st.order) { flashNote(T.s('Orders by risk in the ticket are Mac-only for now: use the risk calculator in Settings → Trading.', 'La orden por riesgo en el ticket es solo del Mac por ahora: usa la calculadora de Ajustes → Trading.'), 6); return }
+    if (st.press) {
+      const verdict = guard.check(st.press)
+      if (!verdict.ok) { flashNote(verdict.message, 6); return }
+      await pressCombo(st.press)
+      if (verdict.message) flashNote(verdict.message, 4)
+      continue
+    }
+    await sendText(st.text, k.sendEnter)
+  }
+}
+
+function pressHotkey(n: number) {
+  const fg = win.foreground()
+  const k = keys.find(k => k.hotkey === n && (!fg || allows(k.apps, fg.exe, fg.title))) ?? keys.find(k => k.hotkey === n)
+  if (k) void runKey(k)
+}
+
+function registerShortcuts() {
+  globalShortcut.unregisterAll()
+  const s = store.getSettings()
+  const tryReg = (acc: string, fn: () => void) => { try { if (acc && !globalShortcut.register(acc, fn)) console.warn('shortcut busy', acc) } catch { console.warn('bad shortcut', acc) } }
+  for (let n = 1; n <= 9; n++) if (keys.some(k => k.hotkey === n)) tryReg(`${s.keyModifier}+${n}`, () => pressHotkey(n))
+  tryReg(s.toggleBar, toggleBar)
+  tryReg(s.dictate, () => dictation.toggle())
+  tryReg(s.board, openBoard)
+}
+
+function setKeys(next: DeskKey[]) {
+  keys = next
+  store.saveKeys(keys)
+  registerShortcuts()
+  pushState()
+}
+
+// MARK: agentdeck://
+
+function openURL(raw: string) {
+  let u: URL
+  try { u = new URL(raw) } catch { return }
+  const q = (n: string) => u.searchParams.get(n) ?? ''
+  switch (u.hostname) {
+    case 'toggle': toggleBar(); break
+    case 'show': showBar(); break
+    case 'board': case 'agents': openBoard(); break
+    case 'trader': case 'trading': openSettings('trading'); break
+    case 'settings': openSettings(q('pane') || 'keys'); break
+    case 'dictate': dictation.toggle(); break
+    case 'press': { const n = Number(q('n')); if (n >= 1 && n <= 9) pressHotkey(n); break }
+    case 'send': if (q('text')) void sendText(q('text'), q('enter') !== '0'); break
+    case 'license': if (q('key')) void activateLicense(q('key')).then(() => openSettings('pro')); break
+    case 'copilot':
+      if (q('key') && copilot) {
+        const ok = copilot.connect(q('key'))
+        flashNote(ok ? T.s('Kemet copilot connected: open TradingView', 'Copiloto de Kemet conectado: abre TradingView') : (copilot.status().problem ?? T.s("That key didn't work", 'Esa clave no ha valido')), 5)
+        showBar()
+      } else openSettings('trading')
+      break
+  }
+}
+
+async function activateLicense(code: string) {
+  const r = await activate(code, os.hostname())
+  if (r.keep) store.saveLicense(r.saved)
+  flashNote(r.message, 6)
+  return r
+}
+
+// MARK: IPC
+
+function ipc() {
+  ipcMain.handle('state', () => state())
+  ipcMain.handle('key:press', async (e, id: string, hold: boolean) => {
+    const k = keys.find(k => k.id === id); if (!k) return
+    await runKey(k, hold && k.hold ? k.hold : k.text)
+  })
+  ipcMain.handle('bar:collapse', () => setCollapsed(!store.getSettings().collapsed))
+  ipcMain.handle('bar:width', (_e, w: number) => {
+    if (!bar || store.getSettings().collapsed) return
+    const b = bar.getBounds(), wa = screen.getDisplayMatching(b).workArea
+    const width = Math.max(240, Math.min(Math.round(w), wa.width - 32))
+    if (Math.abs(width - b.width) > 1) bar.setBounds({ ...b, x: Math.round(b.x + (b.width - width) / 2), width })
+  })
+  ipcMain.handle('open:settings', (_e, pane?: string) => openSettings(pane))
+  ipcMain.handle('open:board', () => openBoard())
+  ipcMain.handle('open:url', (_e, url: string) => { if (/^https:\/\//.test(url)) void shell.openExternal(url) })
+  ipcMain.handle('keys:set', (_e, next: DeskKey[]) => setKeys(next))
+  ipcMain.handle('keys:pack', (_e, id: string, replace: boolean) => {
+    const p = traderPacks().find(p => p.id === id); if (p) setKeys(installPack(keys, p, replace))
+  })
+  ipcMain.handle('settings:set', (_e, patch: Partial<store.Settings>) => {
+    const before = store.getSettings()
+    const s = store.setSettings(patch)
+    if (patch.language && patch.language !== before.language) { setLanguage(s.language); buildTray() }
+    if (['keyModifier', 'toggleBar', 'dictate', 'board'].some(k => k in patch)) registerShortcuts()
+    if ('holdKey' in patch) holdToTalk?.(s.holdKey)
+    if (Object.keys(patch).some(k => k.startsWith('copilot'))) copilot?.restart()
+    if ('openAtLogin' in (patch as any)) app.setLoginItemSettings({ openAtLogin: !!(patch as any).openAtLogin })
+    pushState()
+    return s
+  })
+  ipcMain.handle('login:get', () => app.getLoginItemSettings().openAtLogin)
+  ipcMain.handle('login:set', (_e, on: boolean) => { app.setLoginItemSettings({ openAtLogin: on }); return on })
+  ipcMain.handle('voice:key', (_e, key: string | null) => {
+    if (key !== null && !validKey(key)) return { ok: false, message: T.s("That doesn't look like an OpenAI key (sk-…).", 'Eso no parece una clave de OpenAI (sk-…).') }
+    const ok = store.writeSecret('openai', key === null ? null : key.trim())
+    pushState()
+    return { ok, message: ok ? '' : T.s("Windows couldn't store the key securely.", 'Windows no ha podido guardar la clave de forma segura.') }
+  })
+  ipcMain.handle('voice:toggle', () => dictation.toggle())
+  ipcMain.on('voice:audio', (_e, audio: Uint8Array, mime: string, peakDb: number) => { void dictation.deliver(audio, mime, peakDb) })
+  ipcMain.on('voice:failed', (_e, reason: string) => dictation.failed(reason))
+  ipcMain.handle('license:activate', async (_e, code: string) => { const r = await activateLicense(code); pushState(); return r.message })
+  ipcMain.handle('license:deactivate', async () => {
+    const s = store.loadLicense()
+    if (s && s.instance !== 'kemet') await lemonPost('deactivate', { license_key: s.key, instance_id: s.instance })
+    store.saveLicense(null)
+    flashNote(T.s('Pro removed from this computer.', 'Pro quitado de este ordenador.'))
+  })
+  ipcMain.handle('copilot:connect', (_e, key: string) => { const ok = copilot?.connect(key) ?? false; pushState(); return ok ? '' : (copilot?.status().problem ?? '') })
+  ipcMain.handle('copilot:disconnect', () => { copilot?.disconnect(); pushState() })
+  ipcMain.handle('guard:done', () => { guard.doneForToday(); pushState() })
+  ipcMain.handle('guard:reset', () => { guard.reset(); pushState() })
+  ipcMain.handle('board', async (_e, m: { path: string; body: unknown }) => {
+    if (!board) throw new Error('No board')
+    return board.handle(m.path, m.body ?? {})
+  })
+}
+
+// MARK: bandeja (la barra de menús de Windows)
+
+function trayImage() {
+  const img = nativeImage.createFromPath(asset('build', 'tray.png'))
+  return img.isEmpty() ? nativeImage.createFromPath(asset('build', 'icon.png')).resize({ width: 16, height: 16 }) : img
+}
+
+function buildTray() {
+  if (!tray) { tray = new Tray(trayImage()); tray.setToolTip('Agent Bar'); tray.on('click', () => toggleBar()) }
+  const s = store.getSettings()
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: T.s('Settings…', 'Ajustes…'), click: () => openSettings('keys') },
+    { label: T.s('Agents board…', 'Tablero de agentes…'), accelerator: s.board, click: openBoard },
+    { label: T.s('Trader mode…', 'Modo trader…'), click: () => openSettings('trading') },
+    { type: 'separator' },
+    { label: T.s('Show or hide the bar', 'Mostrar u ocultar la barra'), accelerator: s.toggleBar, click: toggleBar },
+    { label: T.s('Dictate', 'Dictar'), accelerator: s.dictate, click: () => dictation.toggle() },
+    { type: 'separator' },
+    { label: T.s('Quit Agent Bar', 'Salir de Agent Bar'), click: () => app.quit() },
+  ]))
+}
+
+let holdToTalk: ((key: string) => void) | null = null
+
+app.whenReady().then(() => {
+  app.setAppUserModelId('com.kemetcapital.agentbar')
+  setLanguage(store.getSettings().language)
+  keys = store.loadKeys()
+  guard = new TraderGuard(() => store.getSettings(), patch => store.setSettings(patch))
+  // el micrófono solo para la barra (el dictado); nada más pide permisos
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' && !!bar && wc.id === bar.webContents.id))
+  session.defaultSession.setPermissionCheckHandler((wc, perm) => perm === 'media' && !!bar && wc?.id === bar.webContents.id)
+  dictation = new Dictation({
+    command: c => bar?.webContents.send('voice', c),
+    note: flashNote,
+    state: s => { voiceState = s; pushState() },
+    openVoiceSettings: () => openSettings('voice'),
+    copy: t => { void clipboard.writeText(t) },
+  })
+  ipc()
+  createBar()
+  buildTray()
+  registerShortcuts()
+  holdToTalk = installHoldToTalk(dictation, store.getSettings().holdKey)
+  copilot = new CopilotLive({
+    settings: () => store.getSettings(), readKey: () => store.readSecret('kemet'), writeKey: k => store.writeSecret('kemet', k),
+    alert: (title, body) => {
+      flashNote(`${title} · ${body}`, 8)
+      if (Notification.isSupported()) new Notification({ title, body, silent: false }).show()
+    },
+    changed: pushState,
+    preload: asset('dist', 'preload.js'), page: asset('dist', 'renderer', 'rail.html'),
+  })
+  copilot.start()
+  // la ventana de delante, para que la barra enseñe solo las teclas que valen ahí (las de TradingView con TradingView…)
+  let front = ''
+  setInterval(() => {
+    const fg = win.foreground()
+    if (!fg || isOurs(fg) || !bar) return
+    const k = fg.exe + '\n' + fg.title
+    if (k !== front) { front = k; bar.webContents.send('front', { exe: fg.exe, title: fg.title }) }
+  }, 700)
+  const url = process.argv.find(a => a.startsWith('agentdeck://'))
+  if (url) setTimeout(() => openURL(url), 800)
+  if (!store.getSettings().tutorialDone) { store.setSettings({ tutorialDone: true }); setTimeout(() => openSettings('welcome'), 900) }
+  const check = () => checkForUpdate(app.getVersion()).then(u => { if (u && !update) { update = u; flashNote(T.s(`Agent Bar ${u.version} is available: Settings → About`, `Hay una Agent Bar nueva (${u.version}): Ajustes → Acerca de`), 6) } })
+  setTimeout(check, 10_000); setInterval(check, 24 * 3600_000)
+  if (process.env.AGENTBAR_SMOKE) void smoke(process.env.AGENTBAR_SMOKE)
+})
+
+/** Prueba de humo (CI y desarrollo): abre cada ventana, guarda capturas en esa carpeta y sale; código 1 si algo falla. */
+async function smoke(out: string) {
+  const fs = await import('node:fs')
+  fs.mkdirSync(out, { recursive: true })
+  const errors: string[] = []
+  const watch = (w: BrowserWindow | null, name: string) => w?.webContents.on('console-message', (e: any) => { if (e.level === 'error') errors.push(`${name}: ${e.message}`) })
+  const shot = async (w: BrowserWindow | null, name: string) => { if (!w) { errors.push(name + ': no window'); return } fs.writeFileSync(path.join(out, name + '.png'), (await w.webContents.capturePage()).toPNG()) }
+  const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
+  watch(bar, 'bar'); await wait(1500); await shot(bar, 'bar')
+  for (const pane of ['welcome', 'keys', 'voice', 'trading', 'pro', 'about']) { openSettings(pane); watch(settingsWin, pane); await wait(1200); await shot(settingsWin, 'settings-' + pane) }
+  openBoard(); watch(boardWin, 'board'); await wait(2500); await shot(boardWin, 'board')
+  const text = await boardWin?.webContents.executeJavaScript('document.body.innerText.length') ?? 0
+  if (!text) errors.push('board: empty page')
+  const r = await activate('KEMET-abc', 'smoke'); if (r.keep) errors.push('license: junk accepted')
+  if (process.platform === 'win32') {
+    // los módulos nativos dentro del instalador: koffi (Win32) y node-pty (ConPTY)
+    try { if (!win.available()) errors.push('koffi: not loaded') } catch (e: any) { errors.push('koffi: ' + e.message) }
+    try { void win.foreground() } catch (e: any) { errors.push('foreground: ' + e.message) }
+    try {
+      const pty = require('@lydell/node-pty')
+      const out = await new Promise<string>(res => { let o = ''; const p = pty.spawn('cmd.exe', ['/c', 'echo pty-ok'], { cols: 80, rows: 10 }); p.onData((d: string) => { o += d }); p.onExit(() => res(o)); setTimeout(() => res(o), 8000) })
+      if (!out.includes('pty-ok')) errors.push('node-pty: no output')
+    } catch (e: any) { errors.push('node-pty: ' + e.message) }
+    try { require('uiohook-napi') } catch (e: any) { errors.push('uiohook: ' + e.message) }
+  }
+  fs.writeFileSync(path.join(out, 'smoke.txt'), errors.length ? errors.join('\n') : 'SMOKE_OK')
+  console.log(errors.length ? 'SMOKE_FAIL\n' + errors.join('\n') : 'SMOKE_OK')
+  app.exit(errors.length ? 1 : 0)
+}
+
+app.on('window-all-closed', () => { /* vive en la bandeja */ })
+app.on('will-quit', () => { globalShortcut.unregisterAll(); board?.dispose(); copilot?.stop() })

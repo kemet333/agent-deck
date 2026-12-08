@@ -1,0 +1,19 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body, #root { height: 100%; background: transparent; overflow: hidden; }
+body { font: 11.5px/1.25 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: #f2ede8; }
+.rail { height: 100%; display: flex; flex-direction: column; border-radius: 14px; background: rgba(20,18,17,.78); border: 1px solid rgba(255,255,255,.10); backdrop-filter: blur(18px); padding: 10px 10px 8px; }
+header { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+header b { font-size: 12px; letter-spacing: .04em; }
+header span { color: #a39d97; font-size: 10.5px; }
+ol { list-style: none; flex: 1; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+li { display: grid; grid-template-columns: 1fr auto; column-gap: 6px; padding: 3px 6px; border-radius: 6px; }
+li span { color: #a39d97; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+li b { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+li em { grid-column: 2; font-style: normal; font-size: 10px; color: #7d7771; text-align: right; font-variant-numeric: tabular-nums; }
+li.near { background: rgba(232,103,58,.18); }
+li.near em { color: #e8673a; }
+li.callWall b { color: #6fcf97; } li.putWall b { color: #ff7a7a; } li.flip b { color: #f2c94c; }
+li.price { background: rgba(255,255,255,.12); }
+li.price span, li.price b { color: #fff; }
+footer { margin-top: 6px; color: #a39d97; font-size: 10.5px; }
