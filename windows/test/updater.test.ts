@@ -3,11 +3,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ASSET, INSTALL_ARGS, Release, UpdateError, checkForUpdate, download, firstLine, newer } from '../src/main/updater'
+import { ASSET, INSTALL_ARGS, Release, UpdateError, checkForUpdate, download, newer, tagVersion } from '../src/main/updater'
 
 const say = (en: string) => en
 const dl = (v = '0.27.0') => `https://github.com/kemet333/agent-deck/releases/download/v${v}/${ASSET}`
-const api = (j: unknown, ok = true) => (async () => new Response(JSON.stringify(j), { status: ok ? 200 : 500 })) as unknown as typeof fetch
+const api = (j: unknown, ok = true) => (async () => new Response(JSON.stringify(Array.isArray(j) || !ok ? j : [j]), { status: ok ? 200 : 500 })) as unknown as typeof fetch
 const release = (o: Partial<Record<string, unknown>> = {}) => ({
   tag_name: 'v0.27.0', html_url: 'https://github.com/kemet333/agent-deck/releases/tag/v0.27.0', body: '## Agent Bar 0.27\n\n**Novedad**: actualiza sola.',
   assets: [{ name: 'AgentBar.dmg', browser_download_url: 'https://github.com/x.dmg', size: 1 },
@@ -24,7 +24,24 @@ describe('newer', () => {
   })
 })
 
+describe('tagVersion', () => {
+  it('acepta windows-v…, v… y el número solo', () => {
+    expect(tagVersion('windows-v0.26.2')).toBe('0.26.2')
+    expect(tagVersion('v0.27.0')).toBe('0.27.0')
+    expect(tagVersion('0.27')).toBe('0.27')
+    expect(tagVersion('nightly')).toBeNull()
+    expect(tagVersion('mac-v1.0')).toBeNull()
+  })
+})
+
 describe('checkForUpdate', () => {
+  it('elige el release de Windows más alto aunque el latest sea del Mac', async () => {
+    const mac = { tag_name: 'v0.27.0', html_url: 'm', body: '', assets: [{ name: 'AgentBar.dmg', browser_download_url: 'https://github.com/x.dmg', size: 1 }] }
+    const w = (v: string, extra = {}) => release({ tag_name: `windows-v${v}`, assets: [{ name: ASSET, browser_download_url: dl(v), size: 10 }], ...extra })
+    const r = await checkForUpdate('0.26.1', api([mac, w('0.26.3', { prerelease: true }), w('0.26.2'), w('0.26.4', { draft: true }), w('0.26.1')]))
+    expect(r?.version).toBe('0.26.2')
+    expect(r?.exe).toBe(dl('0.26.2'))
+  })
   it('devuelve el instalador de Windows con su tamaño y SHA-256', async () => {
     const r = await checkForUpdate('0.26.1', api(release()))
     expect(r).toEqual({ version: '0.27.0', exe: dl(), size: 10, sha256: 'ab'.repeat(32), page: 'https://github.com/kemet333/agent-deck/releases/tag/v0.27.0', notes: 'Novedad: actualiza sola.' })
