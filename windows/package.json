@@ -1,7 +1,7 @@
 {
   "name": "agent-bar-windows",
   "productName": "Agent Bar",
-  "version": "0.26.1",
+  "version": "0.26.2",
   "description": "Agent Bar for Windows: a bar of keys and voice for your AI chats, with the trader mode of Kemet.",
   "author": "Prompted",
   "license": "MIT",

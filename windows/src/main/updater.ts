@@ -3,7 +3,7 @@ import fs from 'node:fs'
 
 /**
  * Actualizaciones, como en el Mac (Updater.swift): al abrir y una vez al día mira en GitHub si hay una Agent Bar más nueva
- * con instalador de Windows. Con «Actualizar» descarga AgentBar-Setup.exe, comprueba que el archivo es exactamente el que
+ * con instalador de Windows (releases windows-v…, aparte de los del Mac). Con «Actualizar» descarga AgentBar-Setup.exe, comprueba que el archivo es exactamente el que
  * GitHub dice (tamaño y SHA-256 del release) y que es un ejecutable, lo instala en silencio sobre la copia actual y la vuelve
  * a abrir. Teclas, claves y ajustes no se tocan (viven en %APPDATA%\Agent Bar). Si algo falla, abre la descarga en la web.
  */
@@ -25,23 +25,38 @@ export function firstLine(body: string): string {
   return (body.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('#')) ?? '').replace(/\*\*/g, '')
 }
 
-/** El release más reciente si es más nuevo que `current` y trae el instalador de Windows; si no, null. */
+/** «windows-v0.26.2», «v0.26.2» o «0.26.2» → «0.26.2»; null si la etiqueta no es una versión. */
+export function tagVersion(tag: string): string | null {
+  const m = /^(?:windows-)?v?(\d+(?:\.\d+){0,3})$/.exec(tag.trim())
+  return m ? m[1] : null
+}
+
+/**
+ * El release con instalador de Windows de versión más alta, si es más nuevo que `current`; si no, null.
+ * Mira la lista de releases y no solo el «latest»: los de Windows van aparte (windows-v…, sin marcar como latest)
+ * para no tocar las descargas ni las actualizaciones del Mac, que leen el «latest».
+ */
 export async function checkForUpdate(current: string, f: typeof fetch = fetch): Promise<Release | null> {
   try {
-    const r = await f(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': `AgentBar-Windows/${current}` }, signal: AbortSignal.timeout(15_000) })
+    const r = await f(`https://api.github.com/repos/${REPO}/releases?per_page=30`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': `AgentBar-Windows/${current}` }, signal: AbortSignal.timeout(15_000) })
     if (!r.ok) return null
-    const j: any = await r.json()
-    const version = String(j?.tag_name ?? '').replace(/^v/, '')
-    const a = (Array.isArray(j?.assets) ? j.assets : []).find((x: any) => x?.name === ASSET)
-    const exe = String(a?.browser_download_url ?? '')
-    if (!version || !a || !newer(version, current)) return null
-    // solo de GitHub: el instalador que se ejecuta no puede venir de otro sitio
-    if (!exe.startsWith(`https://github.com/${REPO}/releases/download/`)) return null
-    const digest = /^sha256:([0-9a-f]{64})$/i.exec(String(a.digest ?? ''))
-    return {
-      version, exe, size: Number(a.size) || 0, sha256: digest ? digest[1].toLowerCase() : null,
-      page: String(j.html_url ?? 'https://getagentbar.com'), notes: firstLine(String(j.body ?? '')),
+    const list: any[] = await r.json()
+    let best: Release | null = null
+    for (const j of Array.isArray(list) ? list : []) {
+      if (!j || j.draft || j.prerelease) continue
+      const version = tagVersion(String(j.tag_name ?? ''))
+      const a = (Array.isArray(j.assets) ? j.assets : []).find((x: any) => x?.name === ASSET)
+      const exe = String(a?.browser_download_url ?? '')
+      if (!version || !a || !newer(version, best?.version ?? current)) continue
+      // solo de GitHub: el instalador que se ejecuta no puede venir de otro sitio
+      if (!exe.startsWith(`https://github.com/${REPO}/releases/download/`)) continue
+      const digest = /^sha256:([0-9a-f]{64})$/i.exec(String(a.digest ?? ''))
+      best = {
+        version, exe, size: Number(a.size) || 0, sha256: digest ? digest[1].toLowerCase() : null,
+        page: String(j.html_url ?? 'https://getagentbar.com'), notes: firstLine(String(j.body ?? '')),
+      }
     }
+    return best
   } catch { return null }
 }
 
