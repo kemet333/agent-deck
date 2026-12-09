@@ -1,4 +1,5 @@
 import { BrowserWindow, Menu, Notification, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, screen, session, shell } from 'electron'
+import { spawn } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import { T, setLanguage } from '../core/i18n'
@@ -13,7 +14,7 @@ import { installHoldToTalk } from './holdToTalk'
 import { pressCombo, selection, sendText, userClipboard } from './sender'
 import * as store from './store'
 import { TraderGuard } from './traderGuard'
-import { checkForUpdate } from './updater'
+import { INSTALL_ARGS, Release, UpdateError, checkForUpdate, download } from './updater'
 import * as win from './win32'
 
 const ROOT = path.join(__dirname, '..')
@@ -27,7 +28,9 @@ let keys: DeskKey[] = []
 let note = ''
 let noteTimer: NodeJS.Timeout | null = null
 let voiceState: 'idle' | 'listening' | 'working' = 'idle'
-let update: { version: string; url: string } | null = null
+let update: Release | null = null
+let updateStatus = ''
+let updating = false
 let board: BoardEngine | null = null
 let copilot: CopilotLive | null = null
 let guard: TraderGuard
@@ -64,7 +67,8 @@ function state() {
   const s = store.getSettings()
   const lic = store.loadLicense()
   return {
-    version: app.getVersion(), keys, note, voiceState, update,
+    version: app.getVersion(), keys, note, voiceState,
+    update: update && { version: update.version, url: update.page, notes: update.notes }, updateStatus, updating,
     settings: s,
     hasOpenAIKey: !!store.readSecret('openai'),
     license: { pro: isPro(lic), email: lic?.email ?? '', founderUntil: founderUntil(lic) ? longDay(founderUntil(lic)!) : null, kind: lic ? (lic.instance === 'kemet' ? 'founder' : 'pro') : null },
@@ -282,6 +286,8 @@ function ipc() {
   })
   ipcMain.handle('open:settings', (_e, pane?: string) => openSettings(pane))
   ipcMain.handle('open:board', () => openBoard())
+  ipcMain.handle('update:check', () => checkUpdate(false))
+  ipcMain.handle('update:install', () => installUpdate())
   ipcMain.handle('open:url', (_e, url: string) => { if (/^https:\/\//.test(url)) void shell.openExternal(url) })
   ipcMain.handle('keys:set', (_e, next: DeskKey[]) => setKeys(next))
   ipcMain.handle('keys:pack', (_e, id: string, replace: boolean) => {
@@ -344,6 +350,7 @@ function buildTray() {
     { label: T.s('Show or hide the bar', 'Mostrar u ocultar la barra'), accelerator: s.toggleBar, click: toggleBar },
     { label: T.s('Dictate', 'Dictar'), accelerator: s.dictate, click: () => dictation.toggle() },
     { type: 'separator' },
+    ...(update ? [{ label: T.s(`Update to ${update.version}`, `Actualizar a la ${update.version}`), enabled: !updating, click: () => void installUpdate() }, { type: 'separator' as const }] : []),
     { label: T.s('Quit Agent Bar', 'Salir de Agent Bar'), click: () => app.quit() },
   ]))
 }
@@ -391,10 +398,48 @@ app.whenReady().then(() => {
   const url = process.argv.find(a => a.startsWith('agentdeck://'))
   if (url) setTimeout(() => openURL(url), 800)
   if (!store.getSettings().tutorialDone) { store.setSettings({ tutorialDone: true }); setTimeout(() => openSettings('welcome'), 900) }
-  const check = () => checkForUpdate(app.getVersion()).then(u => { if (u && !update) { update = u; flashNote(T.s(`Agent Bar ${u.version} is available: Settings → About`, `Hay una Agent Bar nueva (${u.version}): Ajustes → Acerca de`), 6) } })
-  setTimeout(check, 10_000); setInterval(check, 24 * 3600_000)
+  // el instalador de una actualización vuelve a abrir la app con --updated
+  if (process.argv.includes('--updated')) setTimeout(() => flashNote(T.s(`Agent Bar is up to date: ${app.getVersion()}`, `Agent Bar actualizada a la ${app.getVersion()}`), 6), 1200)
+  setTimeout(() => void checkUpdate(true), 10_000); setInterval(() => void checkUpdate(true), 24 * 3600_000)
   if (process.env.AGENTBAR_SMOKE) void smoke(process.env.AGENTBAR_SMOKE)
 })
+
+// MARK: actualizaciones (updater.ts)
+
+/** `quiet`: la comprobación automática, sin mensajes si no hay nada. */
+async function checkUpdate(quiet: boolean) {
+  if (updating) return
+  if (!quiet) { updateStatus = T.s('Checking…', 'Comprobando…'); pushState() }
+  const u = await checkForUpdate(app.getVersion())
+  const isNew = !!u && u.version !== update?.version
+  update = u
+  updateStatus = quiet || u ? '' : T.s(`You have the latest version (${app.getVersion()}).`, `Tienes la última versión (${app.getVersion()}).`)
+  if (isNew) flashNote(T.s(`Agent Bar ${u!.version} is available: Settings → About`, `Hay una Agent Bar nueva (${u!.version}): Ajustes → Acerca de`), 6)
+  buildTray(); pushState()
+}
+
+/** Descarga, comprueba e instala encima en silencio; el instalador cierra esta copia y abre la nueva. */
+async function installUpdate() {
+  const u = update
+  if (!u || updating) return
+  // solo la app instalada se cambia sola; en desarrollo (o fuera de Windows) se abre la descarga
+  if (!app.isPackaged || process.platform !== 'win32') { void shell.openExternal(u.page); return }
+  updating = true; updateStatus = T.s(`Downloading ${u.version}…`, `Descargando la ${u.version}…`); buildTray(); pushState()
+  const dest = path.join(os.tmpdir(), `AgentBar-Setup-${u.version}-${Date.now()}.exe`)
+  try {
+    await download(u, dest, T.s, f => { updateStatus = T.s(`Downloading ${u.version}… ${Math.round(f * 100)} %`, `Descargando la ${u.version}… ${Math.round(f * 100)} %`); pushState() })
+    updateStatus = T.s('Installing… Agent Bar will reopen in a moment.', 'Instalando… Agent Bar se vuelve a abrir en un momento.'); pushState()
+    const child = spawn(dest, INSTALL_ARGS, { detached: true, stdio: 'ignore', windowsHide: true })
+    await new Promise<void>((ok, ko) => { child.once('spawn', () => ok()); child.once('error', ko) })
+    child.unref()
+    setTimeout(() => app.quit(), 400)
+  } catch (e) {
+    updating = false
+    updateStatus = (e instanceof UpdateError ? e.message : T.s("Couldn't start the installer.", 'No se ha podido abrir el instalador.')) + ' ' + T.s('Opening the download instead.', 'Abro la descarga en su lugar.')
+    buildTray(); pushState()
+    void shell.openExternal(u.exe)
+  }
+}
 
 /** Prueba de humo (CI y desarrollo): abre cada ventana, guarda capturas en esa carpeta y sale; código 1 si algo falla. */
 async function smoke(out: string) {
