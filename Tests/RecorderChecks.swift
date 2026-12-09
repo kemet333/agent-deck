@@ -45,6 +45,17 @@ struct RecorderChecks {
         let signed = N(role: "AXTable", children: [row(["Symbol", "Qty", "Avg Price"]), row(["ESZ6", "-3", "6012.25"])])
         check(Recorder.positions(in: signed)?.first?.side == .short && Recorder.positions(in: signed)?.first?.quantity == 3, "cantidad con signo sin columna de lado")
 
+        // la tabla vacía de verdad (TradingView 02/12/2026): sin cabeceras, solo la fila de estado vacío
+        let tvEmpty = N(role: "AXGroup", classes: "accountManager-iTHvOVQj", children: [
+            N(role: "AXTable", classes: "ka-table table-YlsMFxk3 positions", children: [
+                N(role: "AXRow", classes: "emptyStateRow-YlsMFxk3", children: [cell("Aún no hay nada que mostrar. La actividad de su cuenta aparecerá aquí.")]),
+                N(role: "AXColumn", children: [cell("Aún no hay nada que mostrar.")]),
+            ]),
+        ])
+        check(Recorder.positions(in: tvEmpty) == [], "tabla real vacía = sin posiciones, no «no lo sé»")
+        let ordersEmpty = N(role: "AXTable", classes: "ka-table orders", children: [N(role: "AXRow", classes: "emptyStateRow-x", children: [cell("Nada")])])
+        check(Recorder.positions(in: ordersEmpty) == nil, "la pestaña Órdenes vacía no dice nada de las posiciones")
+
         // abrir y cerrar
         var ids = 0
         let nextId = { () -> String in ids += 1; return "trade-\(ids)" }

@@ -67,6 +67,13 @@ enum Recorder {
     /// hermanas con el mismo número de celdas. Devuelve nil si no se ve la tabla (gestor de cuentas cerrado u otra
     /// pestaña) y [] si se ve vacía: «sin posiciones» y «no lo sé» no son lo mismo.
     static func positions(in root: Node) -> [Position]? {
+        // TradingView (2026): la tabla es «ka-table … positions»; vacía no pinta cabeceras, solo una fila «emptyStateRow»
+        // («Aún no hay nada que mostrar»). Eso es «sin posiciones», no «no lo sé»: si no, nunca se cerraría nada.
+        if let t = find(root, where: { $0.classes.contains("ka-table") && $0.classes.split(separator: " ").contains("positions") }),
+           t.children.contains(where: { $0.classes.contains("emptyStateRow") }),
+           !t.children.contains(where: { $0.role == "AXRow" && !$0.classes.contains("emptyStateRow") }) {
+            return []
+        }
         guard let (header, columns, rows) = table(in: root) else { return nil }
         _ = header
         var out: [Position] = []
@@ -81,6 +88,12 @@ enum Recorder {
             out.append(Position(symbol: symbol, side: side!, quantity: qty, avgPrice: avg, pnl: cell(.pnl).flatMap(money)))
         }
         return out
+    }
+
+    static func find(_ n: Node, where ok: (Node) -> Bool) -> Node? {
+        if ok(n) { return n }
+        for c in n.children { if let f = find(c, where: ok) { return f } }
+        return nil
     }
 
     private static func table(in root: Node) -> (Node, [Column: Int], [[String]])? {
