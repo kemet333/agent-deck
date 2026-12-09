@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('agentbar', {
   openSettings: (pane?: string) => ipcRenderer.invoke('open:settings', pane),
   openBoard: () => ipcRenderer.invoke('open:board'),
   openURL: (url: string) => ipcRenderer.invoke('open:url', url),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
   setKeys: (keys: unknown) => ipcRenderer.invoke('keys:set', keys),
   installPack: (id: string, replace = false) => ipcRenderer.invoke('keys:pack', id, replace),
   setSettings: (patch: unknown) => ipcRenderer.invoke('settings:set', patch),

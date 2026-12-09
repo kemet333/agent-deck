@@ -256,8 +256,12 @@ function About({ s }: { s: AppState }) {
   return <>
     <h1>{T.s('About', 'Acerca de')}</h1>
     <Section title={`Agent Bar ${s.version} · Windows`}>
-      <Row title={s.update ? T.s(`Agent Bar ${s.update.version} is available`, `Hay una Agent Bar nueva: ${s.update.version}`) : T.s('You have the latest version', 'Tienes la última versión')}>
-        {s.update && <button className="primary" onClick={() => void api.openURL(s.update!.url)}>{T.s('Download', 'Descargar')}</button>}</Row>
+      <Row title={s.update ? T.s(`Agent Bar ${s.update.version} is available`, `Hay una Agent Bar nueva: ${s.update.version}`) : T.s('Updates', 'Actualizaciones')}
+        detail={s.updateStatus || (s.update ? s.update.notes || T.s('It installs over this one and reopens. Your keys and settings stay.', 'Se instala encima y se vuelve a abrir. Tus teclas y ajustes se quedan.') : T.s('Agent Bar checks once a day.', 'Agent Bar lo mira una vez al día.'))}>
+        {s.update
+          ? <button className="primary" disabled={s.updating} onClick={() => void api.installUpdate()}>{T.s('Update', 'Actualizar')}</button>
+          : <button disabled={s.updating} onClick={() => void api.checkUpdate()}>{T.s('Check now', 'Comprobar ahora')}</button>}</Row>
+      {s.update && <Row title={T.s('What’s new', 'Novedades')}><button onClick={() => void api.openURL(s.update!.url)}>{T.s('Open', 'Abrir')}</button></Row>}
       <Row title="getagentbar.com"><button onClick={() => void api.openURL('https://getagentbar.com')}>{T.s('Open', 'Abrir')}</button></Row>
     </Section>
     <Section title={T.s('Still Mac-only', 'Todavía solo en el Mac')}>

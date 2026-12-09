@@ -16,6 +16,7 @@ The Windows version of Agent Bar: the same floating bar of keys, voice, agents b
 - **Agents board** (`Ctrl+Alt+A`): Claude Code, Codex, Gemini or any command in real terminals inside PowerShell, with names, teams, orders by `@name`, loops and handoffs.
 - **Trader mode**: the TradingView and Tradovate key packs (only shown with that app in front; `⇧⌥B` on the Mac is `Shift+Alt+B` here), the contracts-by-risk calculator and the Brake against overtrading (max entries, pause between entries, "I'm done for today", day rolls at 18:00 New York).
 - **Kemet copilot**: connect with your `kab_…` key (or the Agent Bar button in the Kemet app, via `agentdeck://copilot`). The gamma rail sits over TradingView while it's in front, with level and news alerts in the bar and as Windows notifications. The symbol and price are read from TradingView's window title.
+- **Updates**: once a day (and with **Settings → About → Check now**) it looks at the latest GitHub release. If it has a newer `AgentBar-Setup.exe`, **Update** downloads it, checks its size and SHA-256 against the release, installs it over this copy silently and reopens Agent Bar. Keys, API keys and settings in `%APPDATA%\Agent Bar` stay. If anything fails it opens the download instead.
 - **Licenses**: founder `KEMET-` codes (Ed25519, same public key as the Mac) and Agent Bar Pro keys (Lemon Squeezy). `agentdeck://` links work.
 
 ## Not on Windows yet
@@ -24,7 +25,7 @@ The Windows version of Agent Bar: the same floating bar of keys, voice, agents b
 - Claude Code alerts, permissions and Autopilot from the bar (hooks), message flows for Codex, team keys and pack sharing links, key suggestions, savings stats.
 - On-device dictation (no OpenAI key) and live transcription while you talk; Windows' own dictation is `Win+H`.
 - Pausing a console on the agents board (Windows has no SIGSTOP).
-- Code signing (hence the SmartScreen step) and auto-update (Settings → About says when there's a new version).
+- Code signing (hence the SmartScreen step).
 
 ## Develop
 
@@ -41,3 +42,9 @@ npm start
 ```
 
 `npm run smoke` opens every window, saves screenshots in `smoke-out/` and fails if anything doesn't load. The installer is built by GitHub Actions on `windows-latest` (`.github/workflows/windows.yml`) and uploaded as the `AgentBar-Setup-windows-x64` artifact; nothing is published automatically.
+
+## Release
+
+1. Bump `version` in `windows/package.json` to the release's version (the app compares it with the tag, `v0.27.0` → `0.27.0`).
+2. Take `AgentBar-Setup.exe` from the CI artifact of that commit and attach it to the GitHub release with exactly that name, next to the Mac files.
+3. Installed copies offer the update within a day (or right away with **Check now**).

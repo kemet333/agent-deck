@@ -6,7 +6,9 @@ export interface AppState {
   keys: DeskKey[]
   note: string
   voiceState: 'idle' | 'listening' | 'working'
-  update: { version: string; url: string } | null
+  update: { version: string; url: string; notes: string } | null
+  updateStatus: string
+  updating: boolean
   settings: Settings
   hasOpenAIKey: boolean
   license: { pro: boolean; email: string; founderUntil: string | null; kind: 'founder' | 'pro' | null }
@@ -31,6 +33,8 @@ export interface AgentBarAPI {
   openSettings(pane?: string): Promise<void>
   openBoard(): Promise<void>
   openURL(url: string): Promise<void>
+  checkUpdate(): Promise<void>
+  installUpdate(): Promise<void>
   setKeys(keys: DeskKey[]): Promise<void>
   installPack(id: string, replace?: boolean): Promise<void>
   setSettings(patch: Partial<Settings>): Promise<Settings>

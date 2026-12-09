@@ -1,5 +1,5 @@
 # Agent Bar para Windows: pruebas, prueba de humo y el instalador (.exe, NSIS, x64) como artefacto descargable.
-# No publica nada: el release lo hace Diego a mano con el .exe de aquí.
+# No publica nada: el release lo hace Diego a mano con el .exe de aquí (la app se actualiza sola desde ese release).
 name: Windows
 
 on:
@@ -36,6 +36,28 @@ jobs:
         run: npx electron-builder --win nsis --x64 --publish never
       - name: Smoke test (packaged app, native modules inside the asar)
         run: node smoke.mjs "release/win-unpacked/AgentBar.exe"
+      # Lo que hace la actualización automática (updater.ts): instalar encima en silencio con la app abierta,
+      # que el instalador la cierre y la vuelva a abrir.
+      - name: Update test (silent install over a running copy, then reopen)
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path release/AgentBar-Setup.exe).Path
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter AgentBar.exe | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $exe) { throw 'AgentBar.exe was not installed' }
+          Write-Host "Installed: $exe"
+          $first = Start-Process $exe -PassThru
+          Start-Sleep 8
+          if ($first.HasExited) { throw 'Agent Bar did not stay open' }
+          Start-Process $setup -ArgumentList '/S','--updated','--force-run' -Wait
+          Start-Sleep 8
+          if (-not $first.HasExited) { throw 'The installer did not close the running copy' }
+          # el proceso principal nuevo (los de Chromium llevan --type=)
+          $again = Get-CimInstance Win32_Process -Filter "Name='AgentBar.exe'" | Where-Object { $_.ProcessId -ne $first.Id -and $_.CommandLine -notmatch '--type=' }
+          if (-not $again) { throw 'Agent Bar did not reopen after the update' }
+          Write-Host "Reopened: $($again[0].CommandLine)"
+          if ($again[0].CommandLine -notmatch '--updated') { throw 'Agent Bar reopened without --updated' }
+          Get-Process AgentBar -ErrorAction SilentlyContinue | Stop-Process -Force
       - uses: actions/upload-artifact@v4
         with:
           name: AgentBar-Setup-windows-x64
