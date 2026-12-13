@@ -15,12 +15,15 @@ A Stream Deck for talking to AI. A bar of keys that type what you always type: *
 
 ## Install
 
+**macOS (Apple Silicon, macOS 14+):**
 1. Download **AgentBar.dmg** from the [latest release](https://github.com/kemet333/agent-deck/releases/latest) or [getagentbar.com](https://getagentbar.com).
-2. Open it and drag **Agent Deck** into **Applications**, then open it from there.
+2. Open it and drag **Agent Bar** into **Applications**, then open it from there.
 3. It isn't notarized by Apple yet, so the first time macOS says it can't check it. Press **Done**, go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**.
 4. A two-minute tutorial opens. It asks for **Accessibility** (to type into your chat) and, if you want to talk, the **microphone**, and sets up voice, alerts and your style. Reopen it any time from the menu → **Tutorial…**
 
-Apple Silicon, macOS 14 or newer.
+**Windows 10 / 11 (x64):**
+1. Download **AgentBar-Setup.exe** from the [Windows release](https://github.com/kemet333/agent-deck/releases/download/windows-v0.26.2/AgentBar-Setup.exe) or [getagentbar.com](https://getagentbar.com).
+2. Run the installer (not signed yet: if SmartScreen appears, click **More info → Run anyway**). Updates download and install automatically from GitHub releases.
 
 ## Build it yourself
 

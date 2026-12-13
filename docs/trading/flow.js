@@ -108,8 +108,8 @@
   // 2. Result: fit + how access works + buy + validate, all on one screen.
   function result() {
     var a = st.answers || {}, tier = st.tier, first = st.name ? esc(st.name.split(' ')[0]) + ', ' : '';
-    if (tier === 'not_eligible') {
-      var why = a.computer === 'windows' ? 'Agent Bar runs on Mac only for now.' : 'Agent Bar needs a Mac with Apple Silicon (M1 or newer).';
+    if (tier === 'not_eligible' && a.computer !== 'windows') {
+      var why = 'Agent Bar needs a Mac with Apple Silicon (M1 or newer) or Windows 10/11 (x64).';
       return render('<div class="q"><div class="eyebrow"><i></i>Your result</div><h1 style="margin-top:14px">' + first + 'not yet on your computer.</h1>' +
         '<p class="lead">' + why + ' We’ve saved your spot and we’ll email <b>' + esc(st.email) + '</b> as soon as it runs on yours. No need to buy anything today.</p>' +
         '<div class="form"><a class="btn btn--ghost" href="../">Back to Agent Bar for traders<span class="ic"><i class="ph ph-arrow-left"></i></span></a></div></div>');
@@ -188,9 +188,10 @@
       (r.emailed
         ? '<h1>Check your inbox.</h1><p class="lead">We’ve sent the Agent Bar download and a five-minute setup guide to <b>' + mail + '</b>. Not there in two minutes? Look in spam or promotions.</p>'
         : '<h1>You’re in.</h1><p class="lead">Your purchase is registered. Here’s your download. If you need it again, write to hello@workwithprompted.com from <b>' + mail + '</b>.</p>' +
-          '<a class="btn btn--accent" href="' + esc(r.download) + '">Download for Mac<span class="ic"><i class="ph ph-arrow-down"></i></span></a>') +
+          '<div class="row2"><a class="btn btn--accent" href="' + esc(r.download) + '">Download for Mac<span class="ic"><i class="ph ph-arrow-down"></i></span></a>' +
+          '<a class="btn btn--ghost" href="https://github.com/kemet333/agent-deck/releases/download/windows-v0.26.2/AgentBar-Setup.exe">Download for Windows<span class="ic"><i class="ph ph-arrow-down"></i></span></a></div>') +
       '<div class="box" style="text-align:left;width:100%"><h3>Set it up in five minutes</h3><ol style="margin:10px 0 0;padding-left:20px;color:var(--ink-2);display:grid;gap:8px">' +
-      '<li>Open AgentBar.dmg, drag it to Applications and open it. The first time, allow it in System Settings → Privacy &amp; Security → Open Anyway.</li>' +
+      '<li><b>Mac:</b> open AgentBar.dmg, drag it to Applications and open it (first time: System Settings → Privacy &amp; Security → Open Anyway). <b>Windows:</b> run AgentBar-Setup.exe (if SmartScreen warns, click More info → Run anyway).</li>' +
       '<li>Menu → Key packs → <b>Trader · TradingView</b>.</li>' +
       '<li>Settings → <b>Trading</b>: your account size, risk per trade and stop.</li>' +
       '<li>In TradingView, turn on your order preset with stop and target.</li></ol></div>' +

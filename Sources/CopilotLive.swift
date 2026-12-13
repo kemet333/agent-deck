@@ -96,8 +96,9 @@ final class CopilotLive: ObservableObject {
             let (data, resp) = try await URLSession.shared.data(for: req)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             if code == 401 {
+                try? FileManager.default.removeItem(at: Self.keyFile)
                 problem = T.s("Kemet no longer accepts this key: connect again from the app.", "Kemet ya no acepta esta clave: vuelve a conectar desde la app.")
-                connected = false; stop(); return
+                connected = false; feed = nil; stop(); return
             }
             guard code == 200, let f = Copilot.decode(data) else { problem = T.s("Kemet didn't answer (\(code)).", "Kemet no ha respondido (\(code))."); return }
             feed = f; lastFetch = Date(); problem = f.stale == true ? T.s("Kemet's data is a few minutes old.", "Los datos de Kemet llevan unos minutos sin actualizarse.") : nil

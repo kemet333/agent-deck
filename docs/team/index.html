@@ -25,7 +25,7 @@ if(!/^https:\/\/[^\s]+$/.test(src)){
   var join='agentdeck://team?url='+encodeURIComponent(src), host=src.split('/')[2]||'';
   out.innerHTML='<h1 id="t">Join your team.</h1><p class="lead">Your team shares its Agent Bar keys and the words your voice should know (clients, products, projects). Your own keys stay, and the team\'s update by themselves.</p>'+
     '<article class="pack" style="max-width:620px"><ul class="keys" id="keys"><li><b>From</b><span>'+esc(host)+'</span></li></ul>'+
-    '<div class="row"><a class="btn" href="'+join+'"><span class="dot"></span>Join in Agent Bar</a><a class="btn btn--ghost" href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg">Get Agent Bar (free, Mac)</a></div>'+
+    '<div class="row"><a class="btn" href="'+join+'"><span class="dot"></span>Join in Agent Bar</a><a class="btn btn--ghost" href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg">Mac (free)</a><a class="btn btn--ghost" href="https://github.com/kemet333/agent-deck/releases/download/windows-v0.26.2/AgentBar-Setup.exe">Windows (free)</a></div>'+
     '<p class="note">«Join in Agent Bar» opens the app, shows the team\'s keys and asks before adding anything. Don\'t have it yet? Get it first, then come back to this link.</p></article>';
   // si el archivo deja leerse desde el navegador, se enseña el nombre y las teclas; si no, basta con el botón
   fetch(src).then(function(r){return r.json();}).then(function(t){
