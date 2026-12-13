@@ -125,4 +125,19 @@
     });
   }, { threshold: 0.35 }).observe(document.getElementById('f3'));
   steps.forEach(function (s, i) { s.addEventListener('mouseenter', function () { clearInterval(timer); timer = null; steps.forEach(function (x) { x.classList.remove('on'); }); s.classList.add('on'); cur = i; }); });
+
+  // Mobile nav drawer
+  (function () {
+    var btn = document.getElementById('navMenuBtn'), dr = document.getElementById('navDrawer');
+    if (!btn || !dr) return;
+    function setOpen(open) {
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) { dr.hidden = false; requestAnimationFrame(function () { dr.classList.add('open'); }); }
+      else { dr.classList.remove('open'); setTimeout(function () { if (!dr.classList.contains('open')) dr.hidden = true; }, 260); }
+    }
+    btn.addEventListener('click', function (e) { e.stopPropagation(); setOpen(btn.getAttribute('aria-expanded') !== 'true'); });
+    dr.addEventListener('click', function (e) { if (e.target.closest('a')) setOpen(false); });
+    document.addEventListener('click', function (e) { if (!dr.hidden && !dr.contains(e.target) && e.target !== btn) setOpen(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !dr.hidden) setOpen(false); });
+  })();
 })();

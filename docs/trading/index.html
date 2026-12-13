@@ -16,8 +16,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
 <script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
-<link rel="stylesheet" href="base.css?v=2">
-<link rel="stylesheet" href="trading.css?v=3">
+<link rel="stylesheet" href="base.css?v=3">
+<link rel="stylesheet" href="trading.css?v=4">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -27,8 +27,18 @@
     <span class="mark__t">Agent Bar <span class="muted mark__sub">for traders</span></span>
   </a>
   <div class="nav__links"><a href="#flow">How it works</a><a href="#size">Sizing</a><a href="#alerts">Alerts</a><a href="#access">Access</a><a href="#faq">FAQ</a></div>
+  <button class="nav__menu" id="navMenuBtn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="navDrawer"><i class="ph ph-list"></i></button>
   <a class="btn btn--sm" data-dl-primary href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg"><span data-dl-label>Download<span class="nav__os"> for Mac</span></span><span class="ic"><i class="ph ph-arrow-down"></i></span></a>
 </nav>
+<div class="nav__drawer" id="navDrawer" aria-label="Mobile menu" hidden>
+  <a href="#flow">How it works<span>Orders · 0.3s</span></a>
+  <a href="#size">Risk sizing<span>Calculator</span></a>
+  <a href="#alerts">TradingView alerts<span>Overlay</span></a>
+  <a href="#access" class="hi">Get access<span>FTMO · Kemet</span></a>
+  <a href="/">Agent Bar home<span>App ↗</span></a>
+  <a href="/packs/">Key packs<span>Tradovate · Cursor</span></a>
+  <a href="/pad/">Agent Pad<span>Hardware ↗</span></a>
+</div>
 
 <main id="main">
   <section class="thero">
@@ -341,6 +351,6 @@
     <span><a href="/">Agent Bar</a> · <a href="validate/">Validate a purchase</a></span>
   </div>
 </footer>
-<script src="landing.js?v=3"></script>
+<script src="landing.js?v=4"></script>
 </body>
 </html>

@@ -185,7 +185,7 @@ section{scroll-margin-top:90px}
   .bento>*{grid-column:1/-1!important;grid-row:auto!important}
   .safe__grid,.faq__grid{grid-template-columns:1fr}
   .steps li{grid-template-columns:62px minmax(0,1fr)}.steps .x{grid-column:2}
-  .nav{gap:12px;padding:0 6px 0 14px}.nav__links{display:none}
+  .nav{gap:10px;padding:0 6px 0 14px}.nav__links{display:none}.nav__menu{display:inline-flex}
   .prob,.feat,.safe,.access{padding-top:70px;padding-bottom:30px}
 }
 @media (max-width:640px){
