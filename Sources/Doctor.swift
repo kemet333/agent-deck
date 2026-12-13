@@ -8,7 +8,7 @@ enum Doctor {
     enum Level: Int, Comparable { case ok, info, warn, fail; static func < (a: Level, b: Level) -> Bool { a.rawValue < b.rawValue } }
     enum Fix: String, Equatable {
         case accessibility, microphone, microphoneAsk, speech, connectClaude, resumeAlerts, update, moveToApplications
-        case registerHere, testKey, voiceSettings, sendCrash, dismissCrash, reinstall
+        case registerHere, testKey, voiceSettings, sendCrash, dismissCrash, reinstall, screenRecording
     }
     struct Action: Equatable { let fix: Fix; let title: String }
     struct Check: Identifiable, Equatable {
@@ -42,6 +42,8 @@ enum Doctor {
         var update: String?              // versión nueva disponible
         var dataWritable = true
         var crash: Crash?
+        var recordTrades = false         // «Grabar mis operaciones» (0.27)
+        var screenRecording = true
         var now = Date()
     }
 
@@ -106,6 +108,12 @@ enum Doctor {
             out.append(Check(id: "claude", title: T.s("Claude Code alerts are on", "Avisos de Claude Code activos"), detail: T.s("Permissions from the bar aren't added yet.", "Aún no has añadido los permisos desde la barra."), level: .ok, actions: [Action(fix: .connectClaude, title: T.s("Add…", "Añadir…"))]))
         } else {
             out.append(Check(id: "claude", title: T.s("Claude Code alerts are on", "Avisos de Claude Code activos"), detail: i.permissionsPaused ? T.s("Permissions from the bar are off.", "Los permisos desde la barra están apagados.") : T.s("With permissions from the bar.", "Con los permisos desde la barra."), level: .ok))
+        }
+        // grabar las operaciones (0.27): sin Grabación de pantalla no hay vídeo
+        if i.recordTrades {
+            out.append(i.screenRecording
+                ? Check(id: "screen", title: T.s("Screen Recording is on", "Grabación de pantalla concedida"), detail: T.s("Agent Bar records TradingView while a trade is open.", "Agent Bar graba TradingView mientras tienes una operación abierta."), level: .ok)
+                : Check(id: "screen", title: T.s("Screen Recording is off", "Falta el permiso de Grabación de pantalla"), detail: T.s("Without it your trades can't be recorded. Turn on Agent Bar in the list, then reopen it.", "Sin él no se pueden grabar tus operaciones. Activa Agent Bar en la lista y vuelve a abrirla."), level: .fail, actions: [Action(fix: .screenRecording, title: T.s("Open settings", "Abrir ajustes"))]))
         }
         if let other = i.urlHandler {
             out.append(Check(id: "url", title: T.s("Another copy of Agent Bar gets the alerts", "Otra copia de Agent Bar recibe los avisos"), detail: other, level: .fail, actions: [Action(fix: .registerHere, title: T.s("Use this one", "Usar esta"))]))

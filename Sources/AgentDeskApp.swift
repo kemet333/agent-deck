@@ -56,6 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // copiloto de Kemet (0.26): con la clave del miembro, el mapa de gamma y las noticias junto a TradingView
         CopilotLive.shared.store = store
         CopilotLive.shared.start()
+        // grabar las operaciones (0.27): vigila Posiciones y graba TradingView si está activado
+        TradeRecorder.shared.store = store
+        TradeRecorder.shared.start()
         // versiones nuevas: se mira al abrir y una vez al día; si hay, se dice en el orbe y en el menú
         Updater.shared.start()
         NotificationCenter.default.addObserver(forName: Updater.foundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -107,6 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                        : (CopilotLive.shared.problem ?? T.s("That key didn't work", "Esa clave no ha valido")), for: 5)
                     panel.orderFrontRegardless(); store.collapsed = false
                 } else { showDashboard(pane: .trading) }
+            case "recorder": // agentdeck://recorder/test (operación de prueba, nunca contra producción) · /dump (tabla de Posiciones)
+                if url.path == "/test" { TradeRecorder.shared.test() }
+                else if url.path == "/dump", let f = TradeRecorder.shared.dump() { NSWorkspace.shared.activateFileViewerSelecting([f]) }
+                else if url.path == "/dump" { store.flashNote(T.s("TradingView's bottom panel isn't visible", "No se ve el panel inferior de TradingView"), for: 4) }
+                else { showDashboard(pane: .trading) }
             case "settings": showDashboard(pane: q.first(where: { $0.name == "pane" })?.value.flatMap(DashPane.init(rawValue:)))
             case "show": panel.orderFrontRegardless(); store.collapsed = false
             case "dictate": // ?auto=1: escucha y para sola al callar (Diego OS, tras los dos chasquidos)

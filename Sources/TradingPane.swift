@@ -26,6 +26,8 @@ struct TradingPane: View {
     @AppStorage("copilotLevelAlerts") private var copilotLevels = true
     @AppStorage("copilotNewsAlerts") private var copilotNews = true
     @State private var pastedKey = ""
+    @ObservedObject private var recorder = TradeRecorder.shared
+    @AppStorage("recordTrades") private var recordTrades = false
 
     private var instrument: Trading.Instrument { Trading.instruments.first { $0.symbol == symbol } ?? Trading.instruments[0] }
     private var dollars: Double { riskInPercent ? Trading.risk(percent: percent, of: balance) : risk }
@@ -104,6 +106,32 @@ struct TradingPane: View {
                 }
             }
             .onChange(of: copilotOn) { _, on in if on { copilot.start() } else { copilot.stop() } }
+
+            // 0c. grabar las operaciones (0.27): de la entrada a la salida, al Journal y con análisis
+            DashSection(title: T.s("Record my trades", "Grabar mis operaciones"), footer: T.s(
+                "While a position is open in TradingView's account manager, Agent Bar records the chart (from 30 s before to 15 s after). When it closes, the video stays in Movies → Agent Bar and goes to your Kemet Journal, which reviews it with your own AI key. Nothing is recorded without an open trade.",
+                "Mientras hay una posición abierta en el gestor de cuentas de TradingView, Agent Bar graba el gráfico (de 30 s antes a 15 s después). Al cerrarla, el vídeo se queda en Películas → Agent Bar y va a tu Journal de Kemet, que lo analiza con tu propia clave de IA. Sin operación abierta no se guarda nada.")) {
+                DashRow(title: T.s("Record and send to the Journal", "Grabar y enviar al Journal"), detail: recorder.problem ?? (recordTrades ? recorder.status : T.s("Off", "Apagado")), symbol: "record.circle") {
+                    Toggle("", isOn: $recordTrades).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
+                if recordTrades && !TradeRecorder.screenAllowed {
+                    DashRow(title: T.s("Screen Recording", "Grabación de pantalla"), detail: T.s("macOS asks once. Turn on Agent Bar and reopen it.", "macOS lo pide una vez. Activa Agent Bar y vuelve a abrirla."), symbol: "rectangle.dashed.badge.record") {
+                        Button(T.s("Open settings", "Abrir ajustes")) { CGRequestScreenCaptureAccess(); DoctorLive.openPrivacy("Privacy_ScreenCapture") }.controlSize(.small)
+                    }
+                }
+                if recordTrades && !copilot.connected {
+                    DashRow(title: T.s("Connect to Kemet", "Conecta con Kemet"), detail: T.s("The recordings go to your Journal with the copilot's key.", "Las grabaciones van a tu Journal con la clave del copiloto."), symbol: "link") {
+                        Button(T.s("Open Kemet", "Abrir Kemet")) { NSWorkspace.shared.open(CopilotLive.base) }.controlSize(.small)
+                    }
+                }
+                DashRow(title: T.s("Your recordings", "Tus grabaciones"), detail: recorder.lastDone ?? (TradeRecorder.pendingCount > 0 ? T.s("\(TradeRecorder.pendingCount) waiting to be sent", "\(TradeRecorder.pendingCount) esperando a enviarse") : T.s("Movies → Agent Bar → Operaciones", "Películas → Agent Bar → Operaciones")), symbol: "film.stack", divider: false) {
+                    Button(T.s("Show", "Ver")) {
+                        try? FileManager.default.createDirectory(at: TradeRecorder.moviesFolder, withIntermediateDirectories: true)
+                        NSWorkspace.shared.open(TradeRecorder.moviesFolder)
+                    }.controlSize(.small)
+                }
+            }
+            .onChange(of: recordTrades) { _, on in recorder.setEnabled(on) }
 
             // 1. calculadora
             VStack(alignment: .leading, spacing: 14) {

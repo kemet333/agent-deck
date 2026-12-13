@@ -105,6 +105,11 @@ struct DoctorChecks {
         check(rep.contains("✗") && rep.contains("Agent Bar 0.18.0"), "informe con estado y versión")
         check(!rep.contains("/Users/diego") && !rep.contains("sk-abcdefghijklmnop"), "informe limpio: \(rep)")
 
+        // grabar las operaciones (0.27): el permiso solo se mira con la función encendida
+        var rec = Doctor.Input(); rec.recordTrades = true; rec.screenRecording = false
+        check(Doctor.checks(rec).first { $0.id == "screen" }?.level == .fail, "sin Grabación de pantalla, falla")
+        check(Doctor.checks(Doctor.Input()).first { $0.id == "screen" } == nil, "apagada, ni se menciona")
+
         if failures > 0 { print("DOCTOR_FAIL \(failures)"); exit(1) }
         print("DOCTOR_OK")
     }
