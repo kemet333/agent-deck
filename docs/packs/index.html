@@ -1,32 +1,164 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Key packs · Agent Bar</title>
-<meta name="description" content="Ready-made Agent Bar keys for Claude Code, Cursor, ChatGPT and writing. One click adds them to your bar.">
+<meta name="description" content="Ready-made Agent Bar keys for TradingView, Tradovate, Claude Code, Cursor, ChatGPT and writing. One click adds them to your bar.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='9' width='30' height='14' rx='7' fill='%23111112'/%3E%3Ccircle cx='8' cy='16' r='2' fill='%23ebebe8'/%3E%3Ccircle cx='14' cy='16' r='2' fill='%23ebebe8'/%3E%3Crect x='19' y='12' width='9' height='8' rx='4' fill='%23ff5b1f'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600&family=Geist+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="packs.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<link rel="stylesheet" href="packs.css?v=2">
 </head>
 <body>
+<nav class="nav" aria-label="Main">
+  <a class="mark" href="../" aria-label="Agent Bar, home">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect class="bar" x="1" y="9" width="30" height="14" rx="7"/><circle class="dot" cx="8" cy="16" r="2"/><circle class="dot" cx="14" cy="16" r="2"/><rect class="key" x="19" y="12" width="9" height="8" rx="4"/></svg>
+    Agent Bar
+  </a>
+  <div class="nav__links">
+    <a href="../#features" data-t="nav_feat">Features</a>
+    <a href="./" aria-current="page" data-t="nav_packs">Packs</a>
+    <a href="../trading/" data-t="nav_traders">Traders</a>
+    <a href="../pad/">Pad</a>
+  </div>
+  <div class="nav__end">
+    <span class="lang-sw" role="group" aria-label="Language"><button type="button" data-lang="en" aria-pressed="true">EN</button><i>/</i><button type="button" data-lang="es" aria-pressed="false">ES</button></span>
+    <button class="nav__menu" id="navMenuBtn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="navDrawer"><i class="ph ph-list"></i></button>
+    <a class="nav__dl" id="navDl" href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg">Mac</a>
+  </div>
+</nav>
+<div class="nav__drawer" id="navDrawer" aria-label="Mobile menu" hidden>
+  <a href="../">Agent Bar<span>Home</span></a>
+  <a href="../trading/" class="hi">Agent Bar for traders<span>TradingView ↗</span></a>
+  <a href="../pad/">Agent Pad<span>Hardware ↗</span></a>
+  <a href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg">Download for Mac<span>v0.26.2 ↓</span></a>
+  <a href="https://github.com/kemet333/agent-deck/releases/download/windows-v0.26.2/AgentBar-Setup.exe">Download for Windows<span>v0.26.2 ↓</span></a>
+</div>
+
 <main class="wrap">
-  <div class="top"><a class="brand" href="../"><span class="mark"><i></i><i></i></span>Agent Bar</a><div class="row" style="margin:0"><a class="btn btn--ghost" href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg">Mac</a><a class="btn btn--ghost" href="https://github.com/kemet333/agent-deck/releases/download/windows-v0.26.2/AgentBar-Setup.exe">Windows</a></div></div>
-  <h1>Key packs.</h1>
-  <p class="lead">Ready-made keys for the tools you use. Click «Add to Agent Bar»: it asks whether to add them to your keys or replace them. Made a good one? Settings → Key packs → Propose them for the gallery. Every pack here is checked by hand.</p>
+  <h1 data-t="h1">Key packs.</h1>
+  <p class="lead" data-t="lead">Ready-made keys for the tools you use. Click «Add to Agent Bar»: it asks whether to add them to your keys or replace them. Made a good one? Settings → Key packs → Propose them for the gallery. Every pack here is checked by hand.</p>
+  <div class="filters" id="filters" role="group" aria-label="Filter packs">
+    <button class="fbtn" type="button" data-cat="all" aria-pressed="true" data-t="f_all">All</button>
+    <button class="fbtn" type="button" data-cat="trading" aria-pressed="false" data-t="f_trading">Trading</button>
+    <button class="fbtn" type="button" data-cat="coding" aria-pressed="false" data-t="f_coding">Coding</button>
+    <button class="fbtn" type="button" data-cat="writing" aria-pressed="false" data-t="f_writing">Chat &amp; writing</button>
+  </div>
   <div class="grid" id="grid"></div>
 </main>
+
+<footer>
+  <div class="wrap">
+    <span>Agent Bar is made by <a href="https://www.workwithprompted.com">PROMPTED®</a></span>
+    <span><a href="../">Home</a> · <a href="../trading/">Traders</a> · <a href="../pad/">Pad</a> · <a href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg">Mac</a> · <a href="https://github.com/kemet333/agent-deck/releases/download/windows-v0.26.2/AgentBar-Setup.exe">Windows</a></span>
+  </div>
+</footer>
+
 <script>
-function enc(p){var b=btoa(unescape(encodeURIComponent(JSON.stringify(p))));return b.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
-function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
-var g=document.getElementById('grid');
-fetch('packs.json',{cache:'no-cache'}).then(function(r){return r.json();}).then(function(c){
-  (c.packs||[]).forEach(function(x){
-    var p={name:x.name,keys:x.keys}, d=enc(p), el=document.createElement('article'); el.className='pack';
-    el.innerHTML='<div><h2>'+esc(x.name)+'</h2><p class="by">'+esc(x.tool)+' · by '+esc(x.by)+'</p></div><p class="about">'+esc(x.about)+'</p><ul class="keys">'+x.keys.map(function(k){return '<li><b>'+esc(k.label)+'</b><span>«'+esc(k.text)+'»</span></li>';}).join('')+'</ul>'+
-      '<div class="row"><a class="btn" href="agentdeck://pack?d='+d+'"><span class="dot"></span>Add to Agent Bar</a><a class="btn btn--ghost" href="../p/#'+d+'">Share link</a></div>';
-    g.appendChild(el);
+(function () {
+  var UI = {
+    en: {
+      nav_feat: 'Features', nav_packs: 'Packs', nav_traders: 'Traders',
+      h1: 'Key packs.',
+      lead: 'Ready-made keys for the tools you use. Click «Add to Agent Bar»: it asks whether to add them to your keys or replace them. Made a good one? Settings → Key packs → Propose them for the gallery. Every pack here is checked by hand.',
+      f_all: 'All', f_trading: 'Trading', f_coding: 'Coding', f_writing: 'Chat & writing',
+      add: 'Add to Agent Bar', share: 'Share link', by: 'by',
+      err: "The packs didn't load. Refresh the page, or find them in the app: Settings → Key packs."
+    },
+    es: {
+      nav_feat: 'Funciones', nav_packs: 'Packs', nav_traders: 'Traders',
+      h1: 'Packs de teclas.',
+      lead: 'Teclas listas para las herramientas que usas. Pulsa «Añadir a Agent Bar»: te pregunta si sumarlas a tus teclas o sustituirlas. ¿Has hecho uno bueno? Ajustes → Packs de teclas → Proponer para la galería. Cada pack se revisa a mano.',
+      f_all: 'Todos', f_trading: 'Trading', f_coding: 'Código', f_writing: 'Chat y escritura',
+      add: 'Añadir a Agent Bar', share: 'Compartir', by: 'por',
+      err: 'No se han podido cargar los packs. Recarga la página o búscalos en la app: Ajustes → Packs de teclas.'
+    }
+  };
+  function enc(p) { var b = btoa(unescape(encodeURIComponent(JSON.stringify(p)))); return b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function catOf(x) {
+    var id = String(x.id || '');
+    if (id.indexOf('trader') === 0) return 'trading';
+    if (['claude-code', 'code-review', 'codex', 'cursor'].indexOf(id) >= 0) return 'coding';
+    return 'writing';
+  }
+  var lang = 'en', cat = 'all', packs = [];
+  try {
+    var ql = new URLSearchParams(location.search).get('lang');
+    var sl = localStorage.getItem('ab_lang') || localStorage.getItem('kc_lang');
+    if (ql === 'es' || ql === 'en') lang = ql;
+    else if (sl === 'es' || sl === 'en') lang = sl;
+  } catch (_) {}
+
+  // OS-aware compact nav download button
+  var dl = document.getElementById('navDl');
+  var ua = navigator.userAgent || '';
+  if (dl && /Windows|Win32|Win64|WOW64/i.test(ua) && !/Mac|iPhone|iPad|Android/i.test(ua)) {
+    dl.href = 'https://github.com/kemet333/agent-deck/releases/download/windows-v0.26.2/AgentBar-Setup.exe';
+    dl.textContent = 'Windows';
+  }
+
+  var g = document.getElementById('grid');
+  function render() {
+    var t = UI[lang] || UI.en;
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-t]').forEach(function (el) {
+      var k = el.getAttribute('data-t'); if (t[k]) el.textContent = t[k];
+    });
+    document.querySelectorAll('[data-lang]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-lang') === lang));
+    });
+    document.querySelectorAll('[data-cat]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-cat') === cat));
+    });
+    if (!packs.length) return;
+    g.innerHTML = '';
+    packs.filter(function (x) { return cat === 'all' || catOf(x) === cat; }).forEach(function (x) {
+      var loc = (lang === 'es' && x.es) ? x.es : x;
+      var name = loc.name || x.name, about = loc.about || x.about, keys = loc.keys || x.keys;
+      var d = enc({ name: name, keys: keys });
+      var el = document.createElement('article'); el.className = 'pack';
+      el.innerHTML = '<div><h2>' + esc(name) + '</h2><p class="by">' + esc(x.tool) + ' · ' + esc(t.by) + ' ' + esc(x.by) + '</p></div><p class="about">' + esc(about) + '</p><ul class="keys">' +
+        keys.map(function (k) { return '<li><b>' + esc(k.label) + '</b><span>«' + esc(k.text) + '»</span></li>'; }).join('') +
+        '</ul><div class="row"><a class="btn" href="agentdeck://pack?d=' + d + '"><span class="dot"></span>' + esc(t.add) + '</a><a class="btn btn--ghost" href="../p/#' + d + '">' + esc(t.share) + '</a></div>';
+      g.appendChild(el);
+    });
+  }
+
+  document.querySelectorAll('[data-lang]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      lang = b.getAttribute('data-lang');
+      try { localStorage.setItem('ab_lang', lang); } catch (_) {}
+      render();
+    });
   });
-}).catch(function(){g.innerHTML='<p class="empty">The packs didn\'t load. Refresh the page, or find them in the app: Settings → Key packs.</p>';});
+  document.getElementById('filters').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-cat]'); if (!b) return;
+    cat = b.getAttribute('data-cat'); render();
+  });
+
+  // Mobile nav drawer
+  var mBtn = document.getElementById('navMenuBtn'), mDr = document.getElementById('navDrawer');
+  if (mBtn && mDr) {
+    function setOpen(open) {
+      mBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) { mDr.hidden = false; requestAnimationFrame(function () { mDr.classList.add('open'); }); }
+      else { mDr.classList.remove('open'); setTimeout(function () { if (!mDr.classList.contains('open')) mDr.hidden = true; }, 260); }
+    }
+    mBtn.addEventListener('click', function (e) { e.stopPropagation(); setOpen(mBtn.getAttribute('aria-expanded') !== 'true'); });
+    mDr.addEventListener('click', function (e) { if (e.target.closest('a')) setOpen(false); });
+    document.addEventListener('click', function (e) { if (!mDr.hidden && !mDr.contains(e.target) && e.target !== mBtn) setOpen(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !mDr.hidden) setOpen(false); });
+  }
+
+  fetch('packs.json', { cache: 'no-cache' }).then(function (r) { return r.json(); }).then(function (c) {
+    packs = c.packs || [];
+    render();
+  }).catch(function () {
+    g.innerHTML = '<p class="empty">' + esc((UI[lang] || UI.en).err) + '</p>';
+  });
+})();
 </script>
 <script>
 // Afiliados de Lemon Squeezy: los enlaces ?aff=CÓDIGO cuentan para quien invita. Se enciende al poner el subdominio

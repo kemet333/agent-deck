@@ -63,6 +63,17 @@ button{font:inherit;color:inherit}
   box-shadow:inset 0 0 0 1px var(--line),0 10px 40px -20px rgba(0,0,0,.35);width:max-content;max-width:calc(100vw - 24px)}
 .nav__links{display:flex;gap:22px;font-size:14px;color:var(--ink-2)}
 .nav__links a{transition:color .3s var(--ease)} .nav__links a:hover,.nav__links a[aria-current]{color:var(--ink)}
+.nav__menu{display:none;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--ink);font-size:18px;cursor:pointer;transition:background .25s var(--ease)}
+.nav__menu:hover{background:var(--bg-2)}
+.nav__drawer{position:fixed;top:78px;left:50%;transform:translateX(-50%) translateY(-8px);z-index:5;width:min(340px,calc(100vw - 24px));padding:10px;border-radius:22px;
+  background:color-mix(in srgb,var(--surface) 92%,transparent);-webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);
+  box-shadow:inset 0 0 0 1px var(--line-2),0 24px 60px -20px rgba(0,0,0,.45);
+  display:grid;gap:2px;opacity:0;pointer-events:none;transition:opacity .25s var(--ease),transform .35s var(--spring)}
+.nav__drawer.open{opacity:1;pointer-events:auto;transform:translateX(-50%) translateY(0)}
+.nav__drawer a{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:14px;font:500 15px/1.2 var(--sans);color:var(--ink);transition:background .2s var(--ease)}
+.nav__drawer a:hover{background:var(--bg-2)}
+.nav__drawer a span{font:500 12px var(--mono);color:var(--mute)}
+.nav__drawer a.hi{color:var(--accent)}
 
 /* Buttons */
 .btn{display:inline-flex;align-items:center;gap:12px;height:48px;padding:0 8px 0 22px;border-radius:999px;border:0;cursor:pointer;font:600 15px/1 var(--sans);letter-spacing:-.01em;white-space:nowrap;
@@ -189,7 +200,8 @@ footer a{border-bottom:1px solid transparent;transition:border-color .3s var(--e
 @media (max-width:640px){
   .wrap,.film{padding:0 16px}
   .nav__links{display:none}
-  .nav{gap:14px}
+  .nav__menu{display:inline-flex}
+  .nav{gap:10px;padding:0 6px 0 14px}
   .hero{padding-top:118px}
   .film{margin-top:44px}
   .film .photo{aspect-ratio:1/1}
@@ -227,8 +239,17 @@ footer a{border-bottom:1px solid transparent;transition:border-color .3s var(--e
     Agent Bar
   </a>
   <div class="nav__links"><a href="#models">Models</a><a href="#desk">How it works</a><a href="#box">In the box</a><a href="#compare">Compare</a></div>
+  <button class="nav__menu" id="navMenuBtn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="navDrawer"><i class="ph ph-list"></i></button>
   <a class="btn btn--sm btn--accent" href="#buy">Buy<span class="ic"><i class="ph-bold ph-arrow-right"></i></span></a>
 </nav>
+<div class="nav__drawer" id="navDrawer" aria-label="Mobile menu" hidden>
+  <a href="#models">Models<span>€29 · €49 · €99</span></a>
+  <a href="#desk">How it works<span>USB-C</span></a>
+  <a href="#compare">Compare<span>Specs</span></a>
+  <a href="../">Agent Bar app<span>Mac &amp; Win ↗</span></a>
+  <a href="../packs/">Key packs<span>10 packs ↗</span></a>
+  <a href="../trading/" class="hi">For traders<span>TradingView ↗</span></a>
+</div>
 
 <main id="main">
   <section class="hero">
@@ -295,10 +316,10 @@ footer a{border-bottom:1px solid transparent;transition:border-color .3s var(--e
       </div>
       <div>
         <h2 class="rv">Open it. Plug it in. Press.</h2>
-        <p class="rv">Each key is an Agent Bar action. No setup screens, no driver: your Mac sees a keyboard, and Agent Bar knows what every key does.</p>
+        <p class="rv">Each key is an Agent Bar action. No setup screens, no driver: your computer sees a keyboard, and Agent Bar knows what every key does.</p>
         <ol class="steps rv">
-          <li><b>01</b><div><strong>Plug in the cable</strong><span>USB-C to your Mac. That’s it.</span></div></li>
-          <li><b>02</b><div><strong>Open Agent Bar</strong><span>Free for Mac. The Pad works with it out of the box.</span></div></li>
+          <li><b>01</b><div><strong>Plug in the cable</strong><span>USB-C to your Mac or PC. That’s it.</span></div></li>
+          <li><b>02</b><div><strong>Open Agent Bar</strong><span>Free for Mac &amp; Windows. The Pad works with it out of the box.</span></div></li>
           <li><b>03</b><div><strong>Press the orange key</strong><span>Your agent asks “Shall I keep going?” You answer with one press.</span></div></li>
         </ol>
       </div>
@@ -371,7 +392,7 @@ footer a{border-bottom:1px solid transparent;transition:border-color .3s var(--e
             <tr><th scope="row">Dial</th><td>Aluminium</td><td>Aluminium</td><td>Black metal</td></tr>
             <tr><th scope="row">Case</th><td>Clear acrylic, black base</td><td>Clear acrylic, black base</td><td>Black case, clear acrylic layer</td></tr>
             <tr><th scope="row">Backlight</th><td>Under every key</td><td>Under every key</td><td>Under every key</td></tr>
-            <tr><th scope="row">Connection</th><td colspan="3">USB-C to your Mac, no driver</td></tr>
+            <tr><th scope="row">Connection</th><td colspan="3">USB-C to your Mac or Windows PC, no driver</td></tr>
           </tbody>
         </table>
       </div>
@@ -395,7 +416,7 @@ footer a{border-bottom:1px solid transparent;transition:border-color .3s var(--e
 <footer>
   <div class="wrap">
     <span>Agent Bar is made by <a href="https://www.workwithprompted.com">PROMPTED®</a></span>
-    <span><a href="../">Agent Bar (Mac &amp; Windows)</a> · <a href="https://github.com/kemet333/agent-deck">GitHub</a></span>
+    <span><a href="../">Agent Bar</a> · <a href="../packs/">Packs</a> · <a href="../trading/">Traders</a> · <a href="https://github.com/kemet333/agent-deck">GitHub</a></span>
   </div>
 </footer>
 
@@ -456,6 +477,20 @@ footer a{border-bottom:1px solid transparent;transition:border-color .3s var(--e
   var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (still) document.querySelectorAll('video[autoplay]').forEach(function (x) { x.pause(); });
   // Videos below the fold load and play only while on screen
+  // Mobile nav drawer
+  var mBtn = document.getElementById('navMenuBtn'), mDr = document.getElementById('navDrawer');
+  if (mBtn && mDr) {
+    function setDrawer(open) {
+      mBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) { mDr.hidden = false; requestAnimationFrame(function () { mDr.classList.add('open'); }); }
+      else { mDr.classList.remove('open'); setTimeout(function () { if (!mDr.classList.contains('open')) mDr.hidden = true; }, 260); }
+    }
+    mBtn.addEventListener('click', function (e) { e.stopPropagation(); setDrawer(mBtn.getAttribute('aria-expanded') !== 'true'); });
+    mDr.addEventListener('click', function (e) { if (e.target.closest('a')) setDrawer(false); });
+    document.addEventListener('click', function (e) { if (!mDr.hidden && !mDr.contains(e.target) && e.target !== mBtn) setDrawer(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !mDr.hidden) setDrawer(false); });
+  }
+
   var vio = new IntersectionObserver(function (es) { es.forEach(function (e) { var x = e.target; if (e.isIntersecting) { if (!still) { var p = x.play(); if (p && p.catch) p.catch(function () {}); } } else x.pause(); }); }, { rootMargin: '200px 0px' });
   document.querySelectorAll('video[data-lazy]').forEach(function (x) { vio.observe(x); });
 })();
