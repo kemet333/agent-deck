@@ -2,7 +2,7 @@
 :root { color-scheme: light dark; --bg: transparent; --card: rgba(255,255,255,.72); --card2: rgba(0,0,0,.035); --line: rgba(0,0,0,.08);
   --ink: #1b1a19; --dim: #5f5b57; --accent: #c8532a; --accentInk: #fff; --sel: rgba(0,0,0,.055); --field: rgba(255,255,255,.9); }
 @media (prefers-color-scheme: dark) { :root { --card: rgba(255,255,255,.055); --card2: rgba(255,255,255,.04); --line: rgba(255,255,255,.08); --ink: #f2ede8; --dim: #a8a29c;
-  --accent: #e8673a; --sel: rgba(255,255,255,.07); --field: rgba(255,255,255,.06); } }
+  --accent: #ff5b1f; --sel: rgba(255,255,255,.07); --field: rgba(255,255,255,.06); } }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body, #root { height: 100%; background: var(--bg); }
 body { font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--ink); }

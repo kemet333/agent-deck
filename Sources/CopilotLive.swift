@@ -214,31 +214,35 @@ struct GammaRailView: View {
                     Text("\(m.code) · GAMMA").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(.white.opacity(0.55)).tracking(1)
                     Text(Copilot.regimeLine(m, price: t.price)).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
                 }
-                VStack(spacing: 0) {
+                Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+                VStack(spacing: 1.5) {
                     ForEach(rows(levels, price: t.price), id: \.id) { r in
                         if r.isPrice {
-                            HStack {
+                            HStack(spacing: 5) {
+                                Circle().fill(Color(hex: 0xff5b1f)).frame(width: 5, height: 5)
                                 Text(T.s("Price", "Precio")).font(.system(size: 11, weight: .bold))
                                 Spacer(minLength: 4)
                                 Text(Copilot.points(t.price)).font(.system(size: 12, weight: .bold, design: .monospaced))
                             }
-                            .foregroundStyle(.black).padding(.horizontal, 6).padding(.vertical, 3)
-                            .background(RoundedRectangle(cornerRadius: 5).fill(.white))
+                            .foregroundStyle(.black).padding(.horizontal, 7).padding(.vertical, 3.5)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white))
                             .padding(.vertical, 2)
                         } else if let l = r.level {
                             let d = l.distance(from: t.price), close = abs(d) <= near
                             HStack(spacing: 4) {
                                 Text(l.label).font(.system(size: 10.5, weight: close ? .bold : .medium)).lineLimit(1).layoutPriority(-1)
                                 Spacer(minLength: 2)
-                                Text(Copilot.points(l.value)).font(.system(size: 10, design: .monospaced)).foregroundStyle(.white.opacity(0.62)).fixedSize()
+                                Text(Copilot.points(l.value)).font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(levelColor(l.kind, close: close).opacity(close ? 0.95 : 0.78)).fixedSize()
                                 Text(Copilot.gap(d)).font(.system(size: 10.5, weight: .semibold, design: .monospaced)).fixedSize().frame(minWidth: 40, alignment: .trailing)
                             }
-                            .foregroundStyle(close ? Color(hex: 0xff9f0a) : (l.kind == .strike || l.kind == .bandHigh || l.kind == .bandLow ? .white.opacity(0.62) : .white))
-                            .padding(.horizontal, 6).padding(.vertical, 2.5)
+                            .foregroundStyle(levelColor(l.kind, close: close))
+                            .padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(close ? Color(hex: 0xff5b1f).opacity(0.20) : .clear))
                         }
                     }
                 }
                 Spacer(minLength: 0)
+                Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
                 VStack(alignment: .leading, spacing: 3) {
                     if let f = live.feed, let r = Copilot.next(f.releases, now: now) {
                         Text(Copilot.countdown(r, now: now)).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white).lineLimit(2)
@@ -246,11 +250,27 @@ struct GammaRailView: View {
                     Text(freshness(m, now: now)).font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.5)).lineLimit(2)
                 }
             }
-            .padding(10)
+            .padding(11)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.72)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.12)))
+            .background(
+                ZStack {
+                    VisualEffect(material: .hudWindow)
+                    Color.black.opacity(0.48)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            )
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.14)))
             .environment(\.colorScheme, .dark)
+        }
+    }
+    private func levelColor(_ kind: Copilot.Kind, close: Bool) -> Color {
+        if close { return Color(hex: 0xff7a45) }
+        switch kind {
+        case .callWall: return Color(hex: 0x6fcf97)
+        case .putWall: return Color(hex: 0xff7a7a)
+        case .flip: return Color(hex: 0xf2c94c)
+        case .zeroDte: return .white
+        case .bandHigh, .bandLow, .strike: return .white.opacity(0.62)
         }
     }
     private func freshness(_ m: Copilot.Market, now: Date) -> String {

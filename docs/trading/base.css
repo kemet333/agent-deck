@@ -37,9 +37,9 @@ p{margin:0;text-wrap:pretty}
 .mark .bar{fill:var(--ink)} .mark .dot{fill:var(--bg)} .mark .key{fill:var(--accent)}
 
 /* Nav: floating island */
-.nav{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2;display:flex;align-items:center;gap:28px;height:56px;padding:0 8px 0 18px;border-radius:999px;
-  background:color-mix(in srgb,var(--surface) 78%,transparent);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);
-  box-shadow:inset 0 0 0 1px var(--line),0 10px 40px -20px rgba(0,0,0,.35);width:max-content;max-width:calc(100vw - 24px)}
+.nav{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:28px;height:56px;padding:0 8px 0 18px;border-radius:999px;
+  background:color-mix(in srgb,var(--surface) 90%,transparent);-webkit-backdrop-filter:blur(20px) saturate(165%);backdrop-filter:blur(20px) saturate(165%);
+  box-shadow:inset 0 0 0 1px var(--line-2),0 14px 40px -18px rgba(0,0,0,.45);width:max-content;max-width:calc(100vw - 24px)}
 .nav__links{display:flex;gap:22px;font-size:14px;color:var(--ink-2)}
 .nav__links a{transition:color .3s var(--ease)} .nav__links a:hover{color:var(--ink)}
 

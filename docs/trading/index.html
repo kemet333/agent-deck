@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Agent Bar for traders · One key. Sized to your risk.</title>
-<meta name="description" content="Agent Bar turns your TradingView orders and alerts into single keys, sized to your risk before you press, with a daily Brake. For futures traders on Mac. Included with an FTMO Futures account.">
+<meta name="description" content="Agent Bar turns your TradingView orders and alerts into single keys, sized to your risk before you press, with a daily Brake. For futures traders on Mac and Windows. Included with an FTMO Futures account.">
 <meta property="og:title" content="Agent Bar for traders · One key. Sized to your risk.">
-<meta property="og:description" content="Execute your plan with one key: buy, sell, limits and DOM in TradingView, with contracts sized to your risk. For futures traders on Mac.">
+<meta property="og:description" content="Execute your plan with one key: buy, sell, limits and DOM in TradingView, with contracts sized to your risk. For futures traders on Mac and Windows.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://getagentbar.com/trading/">
 <meta name="theme-color" content="#ebebe8" media="(prefers-color-scheme: light)">
@@ -16,33 +16,32 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
 <script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
-<link rel="stylesheet" href="base.css">
-<link rel="stylesheet" href="trading.css">
+<link rel="stylesheet" href="base.css?v=2">
+<link rel="stylesheet" href="trading.css?v=2">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <nav class="nav" aria-label="Main">
   <a class="mark" href="/" aria-label="Agent Bar, home">
     <svg viewBox="0 0 32 32" aria-hidden="true"><rect class="bar" x="1" y="9" width="30" height="14" rx="7"/><circle class="dot" cx="8" cy="16" r="2"/><circle class="dot" cx="14" cy="16" r="2"/><rect class="key" x="19" y="12" width="9" height="8" rx="4"/></svg>
-    Agent Bar <span class="muted" style="font-weight:500">for traders</span>
+    <span class="mark__t">Agent Bar <span class="muted mark__sub">for traders</span></span>
   </a>
   <div class="nav__links"><a href="#flow">How it works</a><a href="#size">Sizing</a><a href="#alerts">Alerts</a><a href="#access">Access</a><a href="#faq">FAQ</a></div>
-  <a class="btn btn--sm" href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg">Download for Mac<span class="ic"><i class="ph ph-arrow-down"></i></span></a>
+  <a class="btn btn--sm" data-dl-primary href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg"><span data-dl-label>Download<span class="nav__os"> for Mac</span></span><span class="ic"><i class="ph ph-arrow-down"></i></span></a>
 </nav>
 
 <main id="main">
   <section class="thero">
     <div class="wrap">
       <div class="thero__top">
-        <div class="eyebrow rv"><i></i>Agent Bar for traders · futures on Mac</div>
+        <div class="eyebrow rv"><i></i>Agent Bar for traders · Mac &amp; Windows</div>
         <h1 class="rv">Your edge is the plan. <span>Let one key execute it.</span></h1>
         <p class="thero__sub rv">Agent Bar turns your TradingView orders into single keys, and tells you how many contracts fit your risk before you press. No clicking through tickets while price moves.</p>
         <div class="thero__cta rv">
-          <a class="btn btn--accent" href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg">Download for Mac<span class="ic"><i class="ph ph-arrow-down"></i></span></a>
-          <a class="btn btn--ghost" href="https://github.com/kemet333/agent-deck/releases/download/windows-v0.26.2/AgentBar-Setup.exe">Download for Windows<span class="ic"><i class="ph ph-arrow-down"></i></span></a>
+          <a class="btn btn--accent" data-dl-primary href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg"><span data-dl-label>Download for Mac</span><span class="ic"><i class="ph ph-arrow-down"></i></span></a>
           <a class="btn btn--ghost" href="#access">How to get Pro<span class="ic"><i class="ph ph-arrow-down"></i></span></a>
         </div>
-        <div class="thero__fine rv">Free during the beta. Mac with Apple Silicon (macOS 14 or later) or Windows 10 and 11.</div>
+        <div class="thero__fine rv">Free during the beta · <a class="thero__alt" data-dl-alt href="https://github.com/kemet333/agent-deck/releases/download/windows-v0.26.2/AgentBar-Setup.exe">Also for Windows 10 &amp; 11 ↓</a></div>
       </div>
 
       <div class="term rv" aria-label="Demo: press a key to place an order">
@@ -74,12 +73,12 @@
 <li class="lg"><img class="lg__logo" src="img/ninjatrader.svg" alt="NinjaTrader" width="140" height="24"><small>Broker via TradingView</small></li>
 <li class="lg"><img class="lg__logo" src="img/amp.svg" alt="AMP Futures" width="96" height="23"><small>Broker via TradingView</small></li>
 <li class="lg"><img class="lg__logo" src="img/ftmo.svg" alt="FTMO" width="104" height="27"><small>Partner prop firm</small></li>
-<li class="lg"><span class="lg__logo lg__word"><svg aria-hidden="true" fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg><b>macOS</b></span><small>Apple Silicon · macOS 14+</small></li></ul><ul class="marq__track" aria-hidden="true"><li class="lg"><span class="lg__logo lg__word"><svg aria-hidden="true" fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M15.8654 8.2789c0 1.3541-1.0978 2.4519-2.452 2.4519-1.354 0-2.4519-1.0978-2.4519-2.452 0-1.354 1.0978-2.4518 2.452-2.4518 1.3541 0 2.4519 1.0977 2.4519 2.4519zM9.75 6H0v4.9038h4.8462v7.2692H9.75Zm8.5962 0H24l-5.1058 12.173h-5.6538z"/></svg><b>TradingView</b></span><small>Where your keys trade · live</small></li>
+<li class="lg"><span class="lg__logo lg__word"><svg aria-hidden="true" fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg><b>Mac &amp; Win</b></span><small>macOS 14+ · Windows 10 &amp; 11</small></li></ul><ul class="marq__track" aria-hidden="true"><li class="lg"><span class="lg__logo lg__word"><svg aria-hidden="true" fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M15.8654 8.2789c0 1.3541-1.0978 2.4519-2.452 2.4519-1.354 0-2.4519-1.0978-2.4519-2.452 0-1.354 1.0978-2.4518 2.452-2.4518 1.3541 0 2.4519 1.0977 2.4519 2.4519zM9.75 6H0v4.9038h4.8462v7.2692H9.75Zm8.5962 0H24l-5.1058 12.173h-5.6538z"/></svg><b>TradingView</b></span><small>Where your keys trade · live</small></li>
 <li class="lg"><img class="lg__logo" src="img/tradovate.png" alt="" data-alt="Tradovate" width="120" height="36"><small>Via TradingView, or its web app with the Tradovate pack</small></li>
 <li class="lg"><img class="lg__logo" src="img/ninjatrader.svg" alt="" data-alt="NinjaTrader" width="140" height="24"><small>Broker via TradingView</small></li>
 <li class="lg"><img class="lg__logo" src="img/amp.svg" alt="" data-alt="AMP Futures" width="96" height="23"><small>Broker via TradingView</small></li>
 <li class="lg"><img class="lg__logo" src="img/ftmo.svg" alt="" data-alt="FTMO" width="104" height="27"><small>Partner prop firm</small></li>
-<li class="lg"><span class="lg__logo lg__word"><svg aria-hidden="true" fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg><b>macOS</b></span><small>Apple Silicon · macOS 14+</small></li></ul></div>
+<li class="lg"><span class="lg__logo lg__word"><svg aria-hidden="true" fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg><b>Mac &amp; Win</b></span><small>macOS 14+ · Windows 10 &amp; 11</small></li></ul></div>
   </section>
 
   <section class="prob" id="how">
@@ -276,7 +275,7 @@
     <div class="wrap safe__grid">
       <div class="safe__i rv"><i class="ph ph-hand-pointing"></i><h3>Nothing trades on its own.</h3><p>No bot, no automation. Every order is a key you press or a card you tap, sized to the risk you set.</p></div>
       <div class="safe__i rv"><i class="ph ph-lock-key"></i><h3>No broker passwords.</h3><p>It uses TradingView's own keyboard shortcuts. Your logins and API keys never touch Agent Bar.</p></div>
-      <div class="safe__i rv"><i class="ph ph-laptop"></i><h3>Runs on your Mac.</h3><p>No account, no server, no analytics. Your settings and history stay on your machine.</p></div>
+      <div class="safe__i rv"><i class="ph ph-laptop"></i><h3>Runs on your computer.</h3><p>No account, no server, no analytics. Your settings and history stay on your machine, on Mac or Windows.</p></div>
     </div>
   </section>
 
@@ -292,8 +291,10 @@
         <div class="founder" id="founder">
           <div class="eyebrow" style="color:inherit;opacity:.7"><i></i>Kemet Automate founders</div>
           <p><b>One year of Pro is already yours.</b> Download Agent Bar, open it, and paste the code that starts with <code>KEMET-</code> from your Kemet welcome page in Settings → Pro. Or press «Activate in Agent Bar» on that page and it does it for you.</p>
-          <a class="btn" href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg">Download for Mac<span class="ic"><i class="ph ph-arrow-down"></i></span></a>
-          <a class="btn btn--ghost" href="https://github.com/kemet333/agent-deck/releases/download/windows-v0.26.2/AgentBar-Setup.exe">Download for Windows<span class="ic"><i class="ph ph-arrow-down"></i></span></a>
+          <div class="founder__cta">
+            <a class="btn" href="https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg">Download for Mac<span class="ic"><i class="ph ph-arrow-down"></i></span></a>
+            <a class="btn btn--inv" href="https://github.com/kemet333/agent-deck/releases/download/windows-v0.26.2/AgentBar-Setup.exe">Download for Windows<span class="ic"><i class="ph ph-arrow-down"></i></span></a>
+          </div>
         </div>
         <ol class="how">
           <li><span class="n">1</span><div><b>Apply</b><span>Your email and six quick questions about how you trade. We check that Agent Bar fits your setup.</span></div></li>
@@ -340,6 +341,6 @@
     <span><a href="/">Agent Bar</a> · <a href="validate/">Validate a purchase</a></span>
   </div>
 </footer>
-<script src="landing.js"></script>
+<script src="landing.js?v=2"></script>
 </body>
 </html>

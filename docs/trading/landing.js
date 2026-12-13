@@ -1,5 +1,18 @@
 (function () {
   var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var isWin = /Windows/i.test(navigator.userAgent || '');
+  if (isWin) {
+    var WIN = 'https://github.com/kemet333/agent-deck/releases/download/windows-v0.26.2/AgentBar-Setup.exe';
+    var MAC = 'https://github.com/kemet333/agent-deck/releases/latest/download/AgentBar.dmg';
+    document.querySelectorAll('[data-dl-primary]').forEach(function (a) {
+      a.href = WIN;
+      var lbl = a.querySelector('[data-dl-label]');
+      if (lbl) lbl.innerHTML = a.classList.contains('btn--sm') ? 'Download<span class="nav__os"> for Windows</span>' : 'Download for Windows';
+    });
+    document.querySelectorAll('[data-dl-alt]').forEach(function (a) {
+      a.href = MAC; a.textContent = 'Also for Mac (Apple Silicon) ↓';
+    });
+  }
   var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }); }, { rootMargin: '0px 0px -8% 0px' });
   document.querySelectorAll('.rv').forEach(function (el, i) { el.style.transitionDelay = (i % 3) * 70 + 'ms'; io.observe(el); });
 

@@ -1,5 +1,5 @@
 /* La barra: cristal oscuro, como la de getagentbar.com; Segoe UI Variable, la letra de Windows 11. */
-:root { color-scheme: dark; --glass: rgba(24, 22, 21, .82); --line: rgba(255,255,255,.10); --ink: #f2ede8; --dim: #a39d97; --accent: #e8673a; --rec: #ff4d4f; }
+:root { color-scheme: dark; --glass: rgba(24, 22, 21, .82); --line: rgba(255,255,255,.10); --ink: #f2ede8; --dim: #a39d97; --accent: #ff5b1f; --rec: #ff4d4f; }
 * { box-sizing: border-box; margin: 0; }
 html, body, #root { height: 100%; background: transparent; overflow: hidden; user-select: none; }
 body { font: 13px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
