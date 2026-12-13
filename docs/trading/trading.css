@@ -24,7 +24,7 @@ section{scroll-margin-top:90px}
 .thero__sub{font-size:clamp(17px,1.5vw,21px);color:var(--ink-2);max-width:46ch;text-wrap:balance}
 .thero__cta{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:8px}
 .thero__fine{font:500 13px var(--mono);color:var(--mute)}
-.thero__alt{color:var(--ink-2);border-bottom:1px solid var(--line-2);padding-bottom:1px;transition:color .2s,border-color .2s}
+.thero__alt{color:var(--ink-2);border-bottom:1px solid var(--line-2);padding-bottom:1px;white-space:nowrap;transition:color .2s,border-color .2s}
 .thero__alt:hover{color:var(--ink);border-color:var(--ink)}
 
 /* Terminal: a chart and the keys that trade it */
