@@ -5,46 +5,44 @@ import { allows } from '../core/keys'
 import { setLanguage, T } from '../core/i18n'
 import { AppState, api } from './api'
 import { KeyIcon } from './icons'
+import { createRecorder } from './recording'
 import './bar.css'
 
 // MARK: el micrófono (MediaRecorder, en memoria; el audio solo sale hacia OpenAI con la clave del usuario)
 
-let rec: { mr: MediaRecorder; stream: MediaStream; chunks: Blob[]; peak: number; ctx: AudioContext; raf: number; discard: boolean } | null = null
-
-async function startRecording(onLevel: (v: number) => void) {
-  if (rec) return
-  let stream: MediaStream
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }) }
-  catch (e: any) { api.voiceFailed(e?.name === 'NotAllowedError' ? 'denied' : 'missing'); return }
+function record(stream: MediaStream, onLevel: (v: number) => void) {
   const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm'
   const mr = new MediaRecorder(stream, { mimeType: mime })
-  const ctx = new AudioContext(), src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser()
-  an.fftSize = 1024; src.connect(an)
+  const ctx = new AudioContext()
+  const chunks: Blob[] = []
+  let peak = -100, raf = 0, discard = false
+  let an: AnalyserNode
+  try {
+    const src = ctx.createMediaStreamSource(stream)
+    an = ctx.createAnalyser()
+    an.fftSize = 1024; src.connect(an)
+    mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }
+    mr.onstop = async () => {
+      cancelAnimationFrame(raf); stream.getTracks().forEach(t => t.stop()); void ctx.close(); onLevel(0)
+      if (discard) return
+      const blob = new Blob(chunks, { type: mime })
+      api.sendAudio(new Uint8Array(await blob.arrayBuffer()), mime, peak)
+    }
+    mr.start(250)
+  } catch (e) { void ctx.close(); throw e }
   const buf = new Float32Array(an.fftSize)
-  const r = { mr, stream, chunks: [] as Blob[], peak: -100, ctx, raf: 0, discard: false }
-  rec = r
   const loop = () => {
     an.getFloatTimeDomainData(buf)
     let sum = 0; for (const v of buf) sum += v * v
     const rms = Math.sqrt(sum / buf.length), db = 20 * Math.log10(rms || 1e-6)
-    r.peak = Math.max(r.peak, db); onLevel(Math.min(1, Math.max(0, (db + 60) / 50)))
-    r.raf = requestAnimationFrame(loop)
+    peak = Math.max(peak, db); onLevel(Math.min(1, Math.max(0, (db + 60) / 50)))
+    raf = requestAnimationFrame(loop)
   }
   loop()
-  mr.ondataavailable = e => { if (e.data.size) r.chunks.push(e.data) }
-  mr.onstop = async () => {
-    cancelAnimationFrame(r.raf); r.stream.getTracks().forEach(t => t.stop()); void r.ctx.close(); onLevel(0)
-    if (r.discard) return
-    const blob = new Blob(r.chunks, { type: mime })
-    api.sendAudio(new Uint8Array(await blob.arrayBuffer()), mime, r.peak)
+  return (drop: boolean) => {
+    discard = drop
+    if (mr.state !== 'inactive') mr.stop()
   }
-  mr.start(250)
-}
-function stopRecording(discard: boolean) {
-  const r = rec; rec = null
-  if (!r) { if (!discard) api.sendAudio(new Uint8Array(), 'audio/webm', -100); return }
-  r.discard = discard
-  if (r.mr.state !== 'inactive') r.mr.stop()
 }
 
 // MARK: la barra
@@ -59,10 +57,16 @@ function Bar() {
 
   useEffect(() => {
     void api.state().then(st => { setLanguage(st.settings.language); setS(st) })
+    const recorder = createRecorder<MediaStream>({
+      open: () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }),
+      record: stream => record(stream, setLevel),
+      empty: () => api.sendAudio(new Uint8Array(), 'audio/webm', -100),
+      failed: reason => api.voiceFailed(reason),
+    })
     const offs = [
       api.onState((st: AppState) => { setLanguage(st.settings.language); setS(st) }),
       api.onFront(setFront),
-      api.onVoice(c => { if (c === 'start') void startRecording(setLevel); else stopRecording(c === 'cancel') }),
+      api.onVoice(c => { if (c === 'start') void recorder.start(); else recorder.stop(c === 'cancel') }),
     ]
     return () => offs.forEach(o => o())
   }, [])
