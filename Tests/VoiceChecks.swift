@@ -83,6 +83,15 @@ struct VoiceChecks {
         check("F13 can be the talk key",TalkKey.usable(code:105,isModifier:false)==TalkKey(kind:.key,code:105))
         check("Caps Lock cannot be the talk key",TalkKey.usable(code:57,isModifier:true)==nil)
         check("right Control can be the talk key",TalkKey.usable(code:62,isModifier:true) == TalkKey.rightControl)
+        // atajos ⌃⌥…: se vuelven a instalar solo cuando llega el permiso de Accesibilidad
+        var gate=ShortcutGate(granted:false)
+        check("shortcuts stay as they are while permission is missing",!gate.update(granted:false))
+        check("shortcuts are reinstalled when permission arrives",gate.update(granted:true))
+        check("shortcuts are reinstalled only once",!gate.update(granted:true))
+        check("losing permission reinstalls nothing",!gate.update(granted:false))
+        check("shortcuts are reinstalled when permission comes back",gate.update(granted:true))
+        var grantedGate=ShortcutGate(granted:true)
+        check("shortcuts installed with permission are left alone",!grantedGate.update(granted:true))
         let oldPrefs=try JSONDecoder().decode(VoicePreferences.self,from:Data(#"{"fnEnabled":true}"#.utf8))
         check("old settings keep Fn",oldPrefs.talkKey == .fn)
         var withKey=VoicePreferences();withKey.talkKey = .rightControl

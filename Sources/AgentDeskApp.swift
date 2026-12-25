@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var panel: FloatingPanel!
     var status: NSStatusItem!
     var monitor: Any?
+    var shortcutGate = ShortcutGate(granted: false)
     var voiceHotkeys: VoiceHotkeys?
     var voiceWindow: NSWindow?
     var tutorialWindow: NSWindow?
@@ -50,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let b = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
             MainActor.assumeIsolated { self?.store.noteActivated(b) }
         }
+        shortcutGate = ShortcutGate(granted: Sender.accessibilityGranted(prompt: false))
         installHotkeys()
         // modo trader (0.25): si estaba encendido, las alertas de TradingView se vuelven a mirar desde el arranque
         store.watchAlerts()
@@ -77,8 +79,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self, let hk = self.voiceHotkeys else { t.invalidate(); return }
+                let granted = Sender.accessibilityGranted(prompt: false)
+                // antes de mirar el tap: abrir Voz también puede activar Fn, y con él se para este temporizador
+                if self.shortcutGate.update(granted: granted) { self.installHotkeys() }
                 if hk.hasTap { t.invalidate(); return }
-                if Sender.accessibilityGranted(prompt: false) { hk.install() }
+                if granted { hk.install() }
             }
         }
         store.voice.showWorkspace = { [weak self] in self?.openVoice() }
@@ -462,6 +467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: atajos globales ⌃⌥1…9, ⌃⌥D y ⌃⌥A
 
     func installHotkeys() {
+        if let monitor { NSEvent.removeMonitor(monitor) } // uno solo: si no, cada pulsación se ejecutaría dos veces
         monitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let mods=event.modifierFlags.intersection([.control,.option,.command,.shift]), code=event.keyCode, chars=event.charactersIgnoringModifiers
             Task { @MainActor [weak self] in
