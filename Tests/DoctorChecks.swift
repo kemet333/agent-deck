@@ -29,10 +29,18 @@ struct DoctorChecks {
         m.mic = .granted; m.micDevice = false
         check(Doctor.checks(m).first { $0.id == "mic" }?.level == .warn, "sin micrófono conectado: aviso")
 
-        // voz: sin clave y sin Pro es un fallo; con la de Apple no hace falta clave
+        // voz: sin clave y sin Pro se usa el dictado de Apple y manda su permiso; con la de Apple no hace falta clave
         var v = i; v.keyConfigured = false
-        check(Doctor.checks(v).first { $0.id == "voice" }?.level == .fail, "sin clave: fallo")
-        v.proVoice = true
+        var vc = Doctor.checks(v).first { $0.id == "voice" }
+        check(vc?.level == .ok && vc?.actions.map(\.fix) == [.voiceSettings], "sin clave, dictado permitido: bien, con añadir clave")
+        check(Doctor.problems(Doctor.checks(v)).isEmpty, "sin clave y con todos los permisos no hay problemas")
+        v.speech = .notAsked
+        vc = Doctor.checks(v).first { $0.id == "voice" }
+        check(vc?.level == .info && vc?.actions.map(\.fix) == [.voiceSettings], "sin clave, dictado sin preguntar: info, con añadir clave")
+        v.speech = .denied
+        vc = Doctor.checks(v).first { $0.id == "voice" }
+        check(vc?.level == .fail && vc?.actions.map(\.fix) == [.speech, .voiceSettings], "sin clave, dictado denegado: fallo, ajustes y añadir clave")
+        v.speech = .granted; v.proVoice = true
         check(Doctor.checks(v).first { $0.id == "voice" }?.level == .ok, "voz de Pro sin clave: bien")
         v.proVoice = false; v.appleEngine = true
         check(Doctor.checks(v).first { $0.id == "voice" }?.level == .ok, "motor de Apple sin clave: bien")

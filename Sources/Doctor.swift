@@ -76,7 +76,13 @@ enum Doctor {
         } else if i.proVoice {
             out.append(Check(id: "voice", title: T.s("Voice: included with Pro", "Voz: la incluida en Pro"), level: .ok))
         } else {
-            out.append(Check(id: "voice", title: T.s("Your OpenAI key is missing", "Falta tu clave de OpenAI"), detail: T.s("Voice uses your own key. Add it, or switch to Apple's voice in Voice.", "La voz usa tu propia clave. Añádela o cambia a la voz de Apple en Voz."), level: .fail, actions: [Action(fix: .voiceSettings, title: T.s("Add key", "Añadir clave"))]))
+            // sin clave, VoiceController.start usa el dictado de Apple: lo que manda es su permiso
+            let addKey = Action(fix: .voiceSettings, title: T.s("Add key", "Añadir clave"))
+            switch i.speech {
+            case .denied: out.append(Check(id: "voice", title: T.s("Apple dictation is blocked", "El dictado de Apple está bloqueado"), detail: T.s("Turn on Agent Bar in Privacy → Speech Recognition, or add an OpenAI key.", "Activa Agent Bar en Privacidad → Reconocimiento de voz, o añade una clave de OpenAI."), level: .fail, actions: [Action(fix: .speech, title: T.s("Open settings", "Abrir ajustes")), addKey]))
+            case .notAsked: out.append(Check(id: "voice", title: T.s("Apple dictation needs permission", "El dictado de Apple necesita permiso"), detail: T.s("macOS asks the first time you dictate.", "macOS lo pregunta la primera vez que dictas."), level: .info, actions: [addKey]))
+            case .granted: out.append(Check(id: "voice", title: T.s("Voice works with Apple dictation", "La voz funciona con el dictado de Apple"), detail: T.s("An OpenAI key is optional: cleaner text, and needed to edit a selection by voice.", "La clave de OpenAI es opcional: da un texto más limpio y hace falta para editar la selección con la voz."), level: .ok, actions: [addKey]))
+            }
         }
         // Fn
         if !i.fnEnabled {
