@@ -32,16 +32,36 @@ final class FakeRecorder: VoiceRecording {
     func finish()throws->Data{finishes+=1;return Data("synthetic recording only".utf8)}
     func cancel(){cancels+=1}
 }
+/// Si algo se atasca, las pruebas fallan en vez de quedarse colgadas. Va en una cola de fondo: salta aunque el hilo principal esté bloqueado.
+final class Watchdog: @unchecked Sendable {
+    private let lock=NSLock()
+    private var name="el arranque"
+    private var time=DispatchTime.now()
+    private let timer=DispatchSource.makeTimerSource(queue:DispatchQueue(label:"voice-checks.watchdog"))
+    func progress(_ name:String){lock.lock();self.name=name;time=DispatchTime.now();lock.unlock()}
+    func start(limit:Double){
+        progress("el arranque")
+        timer.schedule(deadline:.now()+1,repeating:1)
+        timer.setEventHandler{[self] in
+            lock.lock();let last=name,since=time;lock.unlock()
+            guard Double(DispatchTime.now().uptimeNanoseconds-since.uptimeNanoseconds)/1e9 >= limit else{return}
+            print("FAIL: sin avance después de \(last)");exit(1)
+        }
+        timer.resume()
+    }
+}
 @main
 struct VoiceChecks {
     @MainActor static var passed=0
-    @MainActor static func check(_ name:String,_ value:@autoclosure()->Bool){guard value() else{fatalError("FAIL "+name)};passed+=1;print("PASS "+name)}
+    static let watchdog=Watchdog()
+    @MainActor static func check(_ name:String,_ value:@autoclosure()->Bool){guard value() else{fatalError("FAIL "+name)};passed+=1;print("PASS "+name);watchdog.progress(name)}
     static func json(_ value:Any)->Data{try! JSONSerialization.data(withJSONObject:value)}
     static func response(_ text:String)->Data{json(["status":"completed","output":[["type":"reasoning","summary":[]],["type":"message","content":[["type":"output_text","text":text]]]]])}
     @MainActor static func wait(_ condition:()->Bool,file:StaticString=#fileID,line:UInt=#line)async{for _ in 0..<200{if condition(){return};try? await Task.sleep(nanoseconds:5_000_000)};fatalError("Timed out waiting for synthetic operation at \(file):\(line)")}
     static func body(_ r:URLRequest)->Data{if let d=r.httpBody{return d};guard let s=r.httpBodyStream else{return Data()};s.open();defer{s.close()};var d=Data(),b=[UInt8](repeating:0,count:4096);while s.hasBytesAvailable{let n=s.read(&b,maxLength:b.count);if n<=0{break};d.append(contentsOf:b.prefix(n))};return d}
     @MainActor static func main()async throws{
         setbuf(stdout,nil)
+        watchdog.start(limit:120)
         let root=FileManager.default.temporaryDirectory.appendingPathComponent("agentdeck-voice-tests-"+UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true);defer{try? FileManager.default.removeItem(at:root)}
         // el portapapeles se devuelve cuando el chat ya ha leído el dictado (11/11: se pegaba lo que había copiado antes)
@@ -107,6 +127,10 @@ struct VoiceChecks {
         check("release during permission cannot start microphone later",recorder.starts==0 && voice.phase == .idle)
         let ready=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("ready")),client:api,recorder:recorder,keyProvider:{"sk-synthetic-only"},microphonePermission:{true},frontApp:{("Synthetic app","test.synthetic")})
         ready.preferences.autoPaste=false;ready.preferences.tone = .verbatim
+        check("fake recorder never opens the live transcriber",ready.preferences.streaming && !ready.usesLiveTranscriber)
+        // sin `recorder` es la grabadora real, como en la app; no se llama a start, así que no se abre el micro
+        let realRecorder=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("real-recorder")),client:api,keyProvider:{"sk-synthetic-only"},microphonePermission:{false},frontApp:{("Synthetic app","test.synthetic")})
+        check("real recorder keeps the live transcriber",realRecorder.usesLiveTranscriber)
         MockHTTP.configure{_ in .init(body:json(["text":"Synthetic microphone transcript."]))}
         ready.start();await wait{ready.phase == .listening};ready.stop();await wait{ready.phase == .draft};check("Fn pipeline recording→API→draft→history",ready.draft=="Synthetic microphone transcript." && ready.history.count==1 && recorder.finishes==1)
         check("text history persists",VoiceStorage(folder:root.appendingPathComponent("ready")).loadHistory().first?.text==ready.draft)

@@ -94,8 +94,10 @@ final class VoiceController: ObservableObject {
     }
     /// Transcribir mientras hablas: conexión en tiempo real con OpenAI, en paralelo a la grabación normal (red de seguridad).
     private let live = RealtimeTranscriber()
+    /// Solo con la grabadora real: con una falsa (pruebas) no se abre el micro ni la conexión.
+    var usesLiveTranscriber: Bool { usesQuickSend && recorder is VoiceRecorder }
     private func startLive() {
-        guard usesQuickSend, preferences.streaming, preferences.engine == .openAI, !live.running else { return }
+        guard usesLiveTranscriber, preferences.streaming, preferences.engine == .openAI, !live.running else { return }
         let k = key(); guard !k.isEmpty else { return }
         live.onPartial = { [weak self] t in guard let self, self.preferences.showLiveText, self.phase == .listening || self.prewarmed else { return }; self.partial = t }
         if !live.start(key: k, model: preferences.liveModel, languages: preferences.spokenLanguages, keywords: preferences.keywords) { log("tiempo real no arrancó: " + live.startProblem) }
