@@ -13,7 +13,7 @@ const untouched = (m: Mic) => m.tracks.every(t => t.stop.mock.calls.length === 0
 function setup() {
   const openings: { resolve: (m: Mic) => void; reject: (e: unknown) => void }[] = []
   const stops: ReturnType<typeof vi.fn<(discard: boolean) => void>>[] = []
-  const record = vi.fn((_m: Mic) => { const stop = vi.fn<(discard: boolean) => void>(); stops.push(stop); return stop })
+  const record = vi.fn((_m: Mic, _ended: () => void) => { const stop = vi.fn<(discard: boolean) => void>(); stops.push(stop); return stop })
   const empty = vi.fn(), failed = vi.fn()
   const recorder = createRecorder<Mic>({
     open: () => new Promise<Mic>((resolve, reject) => { openings.push({ resolve, reject }) }),
@@ -57,7 +57,7 @@ describe('grabación', () => {
     expect(closed(mics[0])).toBe(true)
     expect(untouched(mics[1])).toBe(true)
     expect(t.record).toHaveBeenCalledTimes(1)
-    expect(t.record).toHaveBeenCalledWith(mics[1])
+    expect(t.record).toHaveBeenCalledWith(mics[1], expect.any(Function))
     t.recorder.stop(false)
     expect(t.stops[0]).toHaveBeenCalledWith(false)
     expect(t.empty).not.toHaveBeenCalled()
@@ -86,6 +86,33 @@ describe('grabación', () => {
     t.recorder.stop(false)
     t.openings[0].reject(denied); await p
     expect(t.failed).toHaveBeenCalledExactlyOnceWith('denied')
+  })
+
+  it('si la grabación termina sola, el siguiente empezar vuelve a abrir el micrófono', async () => {
+    const t = setup()
+    const p = t.recorder.start()
+    t.openings[0].resolve(mic()); await p
+    t.record.mock.calls[0][1]()
+    void t.recorder.start()
+    expect(t.openings).toHaveLength(2)
+    expect(t.stops[0]).not.toHaveBeenCalled()
+  })
+
+  it('el aviso de una grabación vieja ni libera ni corta la nueva', async () => {
+    const t = setup(), m = mic()
+    const first = t.recorder.start()
+    t.openings[0].resolve(mic()); await first
+    t.recorder.stop(true)
+    const second = t.recorder.start()
+    t.openings[1].resolve(m); await second
+    t.record.mock.calls[0][1]()
+    void t.recorder.start()
+    expect(t.openings).toHaveLength(2)
+    expect(untouched(m)).toBe(true)
+    expect(t.stops[1]).not.toHaveBeenCalled()
+    t.recorder.stop(false)
+    expect(t.stops[1]).toHaveBeenCalledExactlyOnceWith(false)
+    expect(t.empty).not.toHaveBeenCalled()
   })
 
   it('si falla el grabador o el analizador, cierra el micrófono y avisa', async () => {

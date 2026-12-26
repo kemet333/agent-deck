@@ -10,7 +10,7 @@ import './bar.css'
 
 // MARK: el micrófono (MediaRecorder, en memoria; el audio solo sale hacia OpenAI con la clave del usuario)
 
-function record(stream: MediaStream, onLevel: (v: number) => void) {
+function record(stream: MediaStream, onLevel: (v: number) => void, ended: () => void) {
   const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm'
   const mr = new MediaRecorder(stream, { mimeType: mime })
   const ctx = new AudioContext()
@@ -26,7 +26,10 @@ function record(stream: MediaStream, onLevel: (v: number) => void) {
       cancelAnimationFrame(raf); stream.getTracks().forEach(t => t.stop()); void ctx.close(); onLevel(0)
       if (discard) return
       const blob = new Blob(chunks, { type: mime })
-      api.sendAudio(new Uint8Array(await blob.arrayBuffer()), mime, peak)
+      const audio = new Uint8Array(await blob.arrayBuffer())
+      if (discard) return // cancelado mientras se preparaba
+      api.sendAudio(audio, mime, peak)
+      ended()
     }
     mr.start(250)
   } catch (e) { void ctx.close(); throw e }
@@ -59,7 +62,7 @@ function Bar() {
     void api.state().then(st => { setLanguage(st.settings.language); setS(st) })
     const recorder = createRecorder<MediaStream>({
       open: () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }),
-      record: stream => record(stream, setLevel),
+      record: (stream, ended) => record(stream, setLevel, ended),
       empty: () => api.sendAudio(new Uint8Array(), 'audio/webm', -100),
       failed: reason => api.voiceFailed(reason),
     })

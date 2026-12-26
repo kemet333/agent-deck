@@ -23,6 +23,8 @@ export class Dictation {
   private target: win.Foreground | null = null
   private phase: 'idle' | 'listening' | 'working' = 'idle'
   private startedAt = 0
+  /** El audio que se está transcribiendo: «asked» si se pidió parar; «lost» si llegó solo (micrófono desconectado). */
+  private heard: 'asked' | 'lost' | null = null
   constructor(private hooks: DictationHooks) {}
 
   get active() { return this.phase !== 'idle' }
@@ -52,10 +54,11 @@ export class Dictation {
   }
 
   cancel() {
-    if (this.phase === 'idle') return
+    // Con el micrófono perdido ya no se graba: soltar la tecla (o usarla en un atajo) no tira lo que se oyó.
+    if (this.phase === 'idle' || this.heard === 'lost') return
     this.releaseEscape()
     this.hooks.command('cancel')
-    this.phase = 'idle'; this.target = null
+    this.phase = 'idle'; this.target = null; this.heard = null
     this.hooks.state('idle')
   }
 
@@ -64,18 +67,31 @@ export class Dictation {
 
   private releaseEscape() { try { globalShortcut.unregister('Escape') } catch { /* nada */ } }
 
-  /** El audio que manda la barra al parar. */
+  /** El audio que manda la barra al parar, o ella sola si se pierde el micrófono. */
   async deliver(audio: Uint8Array, mime: string, peakDb: number) {
-    if (this.phase !== 'working') return
+    if (this.phase === 'idle' || this.heard) return
+    // Sin haber pedido parar: el texto puede estar cortado y la tecla seguir abajo, así que no se pega, se copia.
+    const lost = this.phase === 'listening'
+    this.heard = lost ? 'lost' : 'asked'
+    if (lost) { this.releaseEscape(); this.phase = 'working'; this.hooks.state('working') }
     const target = this.target
     try {
-      if (audio.byteLength < 2000 || peakDb < -50) { this.hooks.note(T.s('Nothing heard. Nothing was sent.', 'No se ha oído nada. No se ha enviado nada.'), 3); return }
+      if (audio.byteLength < 2000 || peakDb < -50) {
+        if (lost) this.hooks.note(T.s('The microphone disconnected. Nothing was sent.', 'El micrófono se ha desconectado. No se ha enviado nada.'), 5)
+        else this.hooks.note(T.s('Nothing heard. Nothing was sent.', 'No se ha oído nada. No se ha enviado nada.'), 3)
+        return
+      }
       const key = readSecret('openai') ?? ''
       const p = getSettings().voice
       let text = await transcribe(audio, mime, key, p)
       const cmd = trailingCommand(text); text = cmd.text
       const tone = toneFor(p, text, isAIApp(target?.exe ?? '', target?.title ?? ''))
       try { text = await transform(text, key, p, tone) } catch (e) { if (!(e instanceof VoiceError)) throw e /* se queda la transcripción */ }
+      if (lost) {
+        this.hooks.copy(text)
+        this.hooks.note(T.s('The microphone disconnected. What was heard is copied, paste it with Ctrl+V.', 'El micrófono se ha desconectado. Lo que se oyó está copiado, pégalo con Ctrl+V.'), 6)
+        return
+      }
       const enter = cmd.enter ?? p.autoEnter
       const ok = target ? await sendText(text, enter, target.hwnd) : false
       if (!ok) {
@@ -83,9 +99,10 @@ export class Dictation {
         this.hooks.note(T.s("The window you dictated into is gone: the text is copied, paste it with Ctrl+V.", 'La ventana donde dictabas ya no está: el texto está copiado, pégalo con Ctrl+V.'), 6)
       }
     } catch (e: any) {
-      this.hooks.note(e instanceof VoiceError ? e.message : T.s('Dictation failed.', 'El dictado ha fallado.'), 5)
+      const why = e instanceof VoiceError ? e.message : T.s('Dictation failed.', 'El dictado ha fallado.')
+      this.hooks.note(lost ? `${T.s('The microphone disconnected.', 'El micrófono se ha desconectado.')} ${why}` : why, 5)
     } finally {
-      this.phase = 'idle'; this.target = null; this.hooks.state('idle')
+      this.phase = 'idle'; this.target = null; this.heard = null; this.hooks.state('idle')
     }
   }
 

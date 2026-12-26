@@ -5,8 +5,11 @@
  */
 export interface RecorderHooks<S> {
   open: () => Promise<S>
-  /** Empieza a grabar y devuelve cómo parar. Si falla, lanza tras soltar lo que haya creado (las pistas se cierran aquí). */
-  record: (stream: S) => (discard: boolean) => void
+  /**
+   * Empieza a grabar y devuelve cómo parar. Si falla, lanza tras soltar lo que haya creado (las pistas se cierran aquí).
+   * Si la grabación termina sola (se pierde el micrófono), llama a `ended` después de entregar el audio.
+   */
+  record: (stream: S, ended: () => void) => (discard: boolean) => void
   /** Se ha parado antes de tener micrófono: se entrega el audio vacío. */
   empty: () => void
   failed: (reason: 'denied' | 'missing') => void
@@ -32,7 +35,8 @@ export function createRecorder<S extends { getTracks(): { stop(): void }[] }>(ho
       return
     }
     if (current !== take) { close(stream); return }
-    try { take.stop = hooks.record(stream) }
+    // El aviso solo libera su propia grabación: el de una vieja no toca la que haya ahora.
+    try { take.stop = hooks.record(stream, () => { if (current === take) current = null }) }
     catch { current = null; close(stream); hooks.failed('missing') }
   }
 
