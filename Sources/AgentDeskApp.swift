@@ -75,15 +75,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DoctorLive.fnReady = { [weak self] in self?.voiceHotkeys?.hasTap ?? false }
         // si la vez anterior se cerró de golpe, se dice una vez (Ajustes → Diagnóstico para enviar el informe, o no)
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in DoctorLive.checkCrashOnLaunch { self?.store.flashNote($0, for: 7) } }
-        // sin Accesibilidad todavía, el tap de Fn no se crea: se reintenta hasta que se dé el permiso, sin reabrir la app
+        // Accesibilidad se puede dar, quitar y volver a dar con la app abierta: se mira siempre, y la tecla y los atajos vuelven solos
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self, let hk = self.voiceHotkeys else { t.invalidate(); return }
-                let granted = Sender.accessibilityGranted(prompt: false)
-                // antes de mirar el tap: abrir Voz también puede activar Fn, y con él se para este temporizador
-                if self.shortcutGate.update(granted: granted) { self.installHotkeys() }
-                if hk.hasTap { t.invalidate(); return }
-                if granted { hk.install() }
+                let granted = Sender.accessibilityGranted(prompt: false), hadTap = hk.tapExists
+                let action = TalkKeyWatch.action(granted: granted, keyOn: self.store.voice.preferences.fnEnabled, hasTap: hadTap, tapActive: hk.hasTap, voiceBusy: self.store.voice.active)
+                let back = self.shortcutGate.update(granted: granted)
+                // un tap inactivo con permiso: se quitó y se dio entre dos vueltas, y los atajos ⌃⌥ también pueden haberse quedado sordos
+                if back || (action == .install && hadTap) { self.installHotkeys() }
+                switch action {
+                case .install: hk.install()
+                case .retire: hk.retire()
+                case .nothing: break
+                }
             }
         }
         store.voice.showWorkspace = { [weak self] in self?.openVoice() }

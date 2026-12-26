@@ -92,6 +92,34 @@ struct VoiceChecks {
         check("shortcuts are reinstalled when permission comes back",gate.update(granted:true))
         var grantedGate=ShortcutGate(granted:true)
         check("shortcuts installed with permission are left alone",!grantedGate.update(granted:true))
+        // la tecla para hablar vuelve sola si se quita y se da otra vez Accesibilidad (solo la decisión: aquí no se crea ningún tap)
+        do{
+            func act(_ granted:Bool,key:Bool=true,tap:Bool,active:Bool,busy:Bool=false)->TalkKeyWatch.Action{TalkKeyWatch.action(granted:granted,keyOn:key,hasTap:tap,tapActive:active,voiceBusy:busy)}
+            check("talk key without permission is retired",act(false,tap:true,active:true) == .retire && act(false,tap:true,active:false) == .retire)
+            check("talk key without permission is retired even while voice is in use",act(false,tap:true,active:true,busy:true) == .retire && act(false,tap:true,active:false,busy:true) == .retire)
+            check("no permission and no tap does nothing",act(false,tap:false,active:false) == .nothing && act(false,tap:false,active:false,busy:true) == .nothing)
+            check("missing tap is installed with permission",act(true,tap:false,active:false) == .install)
+            check("inactive tap is reinstalled with permission",act(true,tap:true,active:false) == .install)
+            check("nothing is installed while voice is in use",act(true,tap:false,active:false,busy:true) == .nothing && act(true,tap:true,active:false,busy:true) == .nothing)
+            check("talk key turned off is never installed",[true,false].allSatisfy{granted in [true,false].allSatisfy{busy in act(granted,key:false,tap:false,active:false,busy:busy) == .nothing && act(granted,key:false,tap:true,active:false,busy:busy) != .install}})
+            check("healthy talk key is left alone",act(true,tap:true,active:true) == .nothing && act(true,tap:true,active:true,busy:true) == .nothing)
+            var granted=true,tap=true,active=true,busy=false,installs=0,retires=0
+            func ticks(_ n:Int){
+                for _ in 0..<n{
+                    switch act(granted,tap:tap,active:active,busy:busy){
+                    case .install:installs+=1;tap=true;active=true
+                    case .retire:retires+=1;tap=false;active=false
+                    case .nothing:break
+                    }
+                }
+            }
+            ticks(3);check("sequence: healthy, no actions",installs==0 && retires==0)
+            granted=false;active=false;ticks(3);check("sequence: permission removed, retired only once",installs==0 && retires==1 && !tap)
+            granted=true;ticks(1);check("sequence: permission back, installed",installs==1 && retires==1 && tap && active)
+            ticks(3);check("sequence: healthy again, no more actions",installs==1 && retires==1)
+            active=false;busy=true;ticks(3);check("sequence: inactive tap waits for voice to finish",installs==1 && retires==1)
+            busy=false;ticks(3);check("sequence: inactive tap is reinstalled only once",installs==2 && retires==1 && active)
+        }
         let oldPrefs=try JSONDecoder().decode(VoicePreferences.self,from:Data(#"{"fnEnabled":true}"#.utf8))
         check("old settings keep Fn",oldPrefs.talkKey == .fn)
         var withKey=VoicePreferences();withKey.talkKey = .rightControl
