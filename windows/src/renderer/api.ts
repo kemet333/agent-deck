@@ -43,6 +43,7 @@ export interface AgentBarAPI {
   loginGet(): Promise<boolean>
   loginSet(on: boolean): Promise<boolean>
   setOpenAIKey(key: string | null): Promise<{ ok: boolean; message: string }>
+  testOpenAIKey(): Promise<{ ok: boolean; message: string }>
   toggleDictation(): Promise<void>
   sendAudio(audio: Uint8Array, mime: string, peakDb: number): void
   voiceFailed(reason: string): void

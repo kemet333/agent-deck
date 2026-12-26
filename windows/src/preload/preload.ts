@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('agentbar', {
   loginGet: () => ipcRenderer.invoke('login:get'),
   loginSet: (on: boolean) => ipcRenderer.invoke('login:set', on),
   setOpenAIKey: (key: string | null) => ipcRenderer.invoke('voice:key', key),
+  testOpenAIKey: () => ipcRenderer.invoke('voice:test'),
   toggleDictation: () => ipcRenderer.invoke('voice:toggle'),
   sendAudio: (audio: Uint8Array, mime: string, peakDb: number) => ipcRenderer.send('voice:audio', audio, mime, peakDb),
   voiceFailed: (reason: string) => ipcRenderer.send('voice:failed', reason),

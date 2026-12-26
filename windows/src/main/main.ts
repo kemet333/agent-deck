@@ -7,7 +7,7 @@ import * as KT from '../core/keyText'
 import { DeskKey, allows, exeBase, installPack, ruleName, traderPacks } from '../core/keys'
 import { activate, founderUntil, isPro, lemonPost, longDay } from '../core/license'
 import { Shortcut, registerShortcutList } from '../core/shortcuts'
-import { validKey } from '../core/voice'
+import { testKey, validKey } from '../core/voice'
 import { BoardEngine } from './boardEngine'
 import { CopilotLive } from './copilotLive'
 import { Dictation } from './dictation'
@@ -326,6 +326,8 @@ function ipc() {
     pushState()
     return { ok, message: ok ? '' : T.s("Windows couldn't store the key securely.", 'Windows no ha podido guardar la clave de forma segura.') }
   })
+  // la clave se lee aquí y no vuelve a la ventana: solo el resultado
+  ipcMain.handle('voice:test', () => testKey(store.readSecret('openai') ?? '', store.getSettings().voice))
   ipcMain.handle('voice:toggle', () => dictation.toggle())
   ipcMain.on('voice:audio', (_e, audio: Uint8Array, mime: string, peakDb: number) => { void dictation.deliver(audio, mime, peakDb) })
   ipcMain.on('voice:failed', (_e, reason: string) => dictation.failed(reason))

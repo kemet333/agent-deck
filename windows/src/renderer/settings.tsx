@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useMemo, useState } from 'react'
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowDown, ArrowUp, BadgeCheck, Bot, Info, Keyboard, Mic, Plus, Settings as Gear, Sparkles, Trash2, TrendingUp } from 'lucide-react'
 import { setLanguage, T } from '../core/i18n'
@@ -100,13 +100,25 @@ function Keys({ s }: { s: AppState }) {
 
 function Voice({ s }: { s: AppState }) {
   const [key, setKey] = useState(''), [msg, setMsg] = useState('')
+  const [testing, setTesting] = useState(false)
+  // si se quita la clave mientras se prueba, esa respuesta ya no cuenta
+  const run = useRef(0)
+  const test = async () => {
+    const n = ++run.current
+    setTesting(true); setMsg('')
+    const r = await api.testOpenAIKey()
+    if (n === run.current) { setMsg(r.message); setTesting(false) }
+  }
+  const remove = () => { run.current++; setTesting(false); setMsg(''); void api.setOpenAIKey(null) }
   const v = s.settings.voice
   const set = (p: Partial<typeof v>) => void api.setSettings({ voice: { ...v, ...p } })
   return <>
     <h1>{T.s('Voice', 'Voz')}</h1>
     <Section title={T.s('Dictation', 'Dictado')} footer={T.s('Audio stays in memory and goes only to OpenAI, with your own key, which is stored encrypted by Windows on this computer. Windows also has its own dictation with Win+H.', 'El audio se queda en memoria y solo va a OpenAI, con tu propia clave, que Windows guarda cifrada en este ordenador. Windows también tiene su dictado con Win+H.')}>
       <Row title={T.s('OpenAI key', 'Clave de OpenAI')} detail={s.hasOpenAIKey ? T.s('Saved on this computer', 'Guardada en este ordenador') : T.s('Needed to dictate', 'Hace falta para dictar')}>
-        {s.hasOpenAIKey ? <button onClick={() => void api.setOpenAIKey(null)}>{T.s('Remove', 'Quitar')}</button>
+        {s.hasOpenAIKey ? <>
+            <button disabled={testing} onClick={() => void test()}>{testing ? T.s('Testing…', 'Probando…') : T.s('Test key', 'Probar clave')}</button>
+            <button onClick={remove}>{T.s('Remove', 'Quitar')}</button></>
           : <><input type="password" placeholder="sk-…" value={key} onChange={e => setKey(e.target.value)} style={{ width: 220 }} />
             <button className="primary" onClick={async () => { const r = await api.setOpenAIKey(key); setMsg(r.message); if (r.ok) setKey('') }}>{T.s('Save', 'Guardar')}</button></>}
       </Row>

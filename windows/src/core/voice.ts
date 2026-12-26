@@ -111,6 +111,46 @@ export async function transform(text: string, key: string, p: VoicePrefs, tone: 
   return out
 }
 
+/**
+ * «Probar clave», sin grabar nada (como testKey() en VoiceController.swift): mira el modelo de transcripción y, si va
+ * bien, hace una llamada mínima al de texto, que es la que dice si hay saldo. Nunca lanza, y el mensaje no lleva la
+ * clave ni el texto de error de OpenAI.
+ */
+export async function testKey(key: string, p: VoicePrefs, f: typeof fetch = fetch): Promise<{ ok: boolean; message: string }> {
+  const k = key.trim(), tm = p.transcriptionModel, xm = p.textModel
+  const fail = (en: string, es: string) => ({ ok: false, message: T.s(en, es) })
+  if (!k) return fail('No key saved yet.', 'Aún no hay ninguna clave guardada.')
+  // status -1: no ha habido respuesta
+  const call = async (url: string, init: RequestInit): Promise<{ status: number; code: string }> => {
+    let r: Response
+    try { r = await f(url, { ...init, signal: AbortSignal.timeout(20_000) }) }
+    catch { return { status: -1, code: '' } }
+    let j: any = {}
+    try { j = await r.json() } catch { /* cuerpo vacío */ }
+    return { status: r.status, code: `${j?.error?.code ?? ''} ${j?.error?.type ?? ''}` }
+  }
+  const ok = (status: number) => status >= 200 && status < 300
+  /** Los fallos que significan lo mismo en las dos llamadas. */
+  const problem = ({ status, code }: { status: number; code: string }) => {
+    if (status === -1) return fail("Couldn't reach OpenAI. Check your connection.", 'No se ha podido conectar con OpenAI. Revisa la conexión.')
+    if (status === 401) return fail('OpenAI says the key is wrong. Remove it and paste it again (it starts with sk-).', 'OpenAI dice que la clave no es correcta. Quítala y vuelve a pegarla (empieza por sk-).')
+    if (status === 429 && code.includes('quota')) return fail('The key is right but the account has no credit. Add credit at platform.openai.com → Billing.', 'La clave es correcta, pero la cuenta no tiene saldo. Añádelo en platform.openai.com → Billing.')
+    if (status === 429) return fail("OpenAI's rate limit was hit. Try again in a minute.", 'Has llegado al límite de OpenAI. Prueba otra vez en un minuto.')
+    return fail(`OpenAI answered with error ${status}.`, `OpenAI ha respondido con el error ${status}.`)
+  }
+  const headers = { Authorization: `Bearer ${k}` }
+  const a = await call(`https://api.openai.com/v1/models/${encodeURIComponent(tm)}`, { headers })
+  if (a.status === 403 || a.status === 404) return fail(`The key works, but has no access to ${tm}. Change the transcription model.`, `La clave vale, pero no tiene acceso a ${tm}. Cambia el modelo de transcripción.`)
+  if (!ok(a.status)) return problem(a)
+  const b = await call('https://api.openai.com/v1/responses', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: xm, input: 'ok', max_output_tokens: 16, store: false }),
+  })
+  if (b.status === 400 || b.status === 403 || b.status === 404) return fail(`The key works for ${tm}, but not for ${xm}. Change the text model.`, `La clave vale para ${tm}, pero no para ${xm}. Cambia el modelo de texto.`)
+  if (!ok(b.status)) return problem(b)
+  return { ok: true, message: T.s(`✓ Key works, with credit, for ${tm} and ${xm}.`, `✓ La clave funciona, con saldo, para ${tm} y ${xm}.`) }
+}
+
 /** «Envía» / «send» dicho al final: se quita y se pulsa Intro; «no lo envíes» / «don't send»: sin Intro. */
 export function trailingCommand(text: string): { text: string; enter: boolean | null } {
   const m = text.match(/[\s,.;:]*(?:(no lo envíes|no envíes|don't send( it)?|do not send( it)?)|(envíalo|envía|send it|send))[\s.!]*$/i)
