@@ -6,6 +6,7 @@ import { T, setLanguage } from '../core/i18n'
 import * as KT from '../core/keyText'
 import { DeskKey, allows, exeBase, installPack, ruleName, traderPacks } from '../core/keys'
 import { activate, founderUntil, isPro, lemonPost, longDay } from '../core/license'
+import { Shortcut, registerShortcutList } from '../core/shortcuts'
 import { validKey } from '../core/voice'
 import { BoardEngine } from './boardEngine'
 import { CopilotLive } from './copilotLive'
@@ -35,6 +36,7 @@ let board: BoardEngine | null = null
 let copilot: CopilotLive | null = null
 let guard: TraderGuard
 let dictation: Dictation
+let busyShortcuts: string[] = []
 
 // MARK: una sola copia, y agentdeck:// (el botón «Activar en Agent Bar» de kemet-capital.com/welcome)
 
@@ -67,7 +69,7 @@ function state() {
   const s = store.getSettings()
   const lic = store.loadLicense()
   return {
-    version: app.getVersion(), keys, note, voiceState,
+    version: app.getVersion(), keys, note, voiceState, busyShortcuts,
     update: update && { version: update.version, url: update.page, notes: update.notes }, updateStatus, updating,
     settings: s,
     hasOpenAIKey: !!store.readSecret('openai'),
@@ -222,11 +224,23 @@ function pressHotkey(n: number) {
 function registerShortcuts() {
   globalShortcut.unregisterAll()
   const s = store.getSettings()
-  const tryReg = (acc: string, fn: () => void) => { try { if (acc && !globalShortcut.register(acc, fn)) console.warn('shortcut busy', acc) } catch { console.warn('bad shortcut', acc) } }
-  for (let n = 1; n <= 9; n++) if (keys.some(k => k.hotkey === n)) tryReg(`${s.keyModifier}+${n}`, () => pressHotkey(n))
-  tryReg(s.toggleBar, toggleBar)
-  tryReg(s.dictate, () => dictation.toggle())
-  tryReg(s.board, openBoard)
+  const list: Shortcut[] = []
+  for (let n = 1; n <= 9; n++) if (keys.some(k => k.hotkey === n)) list.push({ id: String(n), accelerator: `${s.keyModifier}+${n}`, run: () => pressHotkey(n) })
+  list.push(
+    { id: 'toggleBar', accelerator: s.toggleBar, run: toggleBar },
+    { id: 'dictate', accelerator: s.dictate, run: () => dictation.toggle() },
+    { id: 'board', accelerator: s.board, run: openBoard },
+  )
+  busyShortcuts = registerShortcutList(list, (acc, run) => globalShortcut.register(acc, run))
+  if (busyShortcuts.length) console.warn('shortcut busy', busyShortcuts.join(', '))
+}
+
+/** Solo al arrancar: después, el aviso está en la fila de cada atajo en Ajustes. */
+function noteBusyShortcuts() {
+  if (!busyShortcuts.length) return
+  const voice = busyShortcuts.includes('dictate'), general = busyShortcuts.some(id => id !== 'dictate')
+  const where = [general && T.s('Settings → General', 'Ajustes → General'), voice && T.s('Settings → Voice', 'Ajustes → Voz')].filter(Boolean).join(T.s(' and ', ' y '))
+  flashNote(T.s(`Another program already uses one of your shortcuts: ${where}`, `Otro programa ya usa uno de tus atajos: ${where}`), 6)
 }
 
 function setKeys(next: DeskKey[]) {
@@ -376,6 +390,8 @@ app.whenReady().then(() => {
   createBar()
   buildTray()
   registerShortcuts()
+  // tras una actualización, espera a que se vaya la nota de «actualizada» para no taparla
+  setTimeout(noteBusyShortcuts, process.argv.includes('--updated') ? 7500 : 1500)
   holdToTalk = installHoldToTalk(dictation, store.getSettings().holdKey)
   copilot = new CopilotLive({
     settings: () => store.getSettings(), readKey: () => store.readSecret('kemet'), writeKey: k => store.writeSecret('kemet', k),

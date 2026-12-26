@@ -10,6 +10,8 @@ export interface AppState {
   updateStatus: string
   updating: boolean
   settings: Settings
+  /** Atajos que no se han podido registrar: '1'…'9', 'toggleBar', 'dictate', 'board'. */
+  busyShortcuts: string[]
   hasOpenAIKey: boolean
   license: { pro: boolean; email: string; founderUntil: string | null; kind: 'founder' | 'pro' | null }
   copilot: { connected: boolean; problem: string | null; markets: string[]; symbol: string | null; price?: number | null }

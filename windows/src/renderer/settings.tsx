@@ -23,6 +23,8 @@ function Num({ value, set, step = 1, min = 0, width = 90 }: { value: number; set
   return <input type="number" style={{ width }} value={value} step={step} min={min} onChange={e => { const v = Number(e.target.value); if (isFinite(v)) set(v) }} />
 }
 
+const busyText = () => T.s('Another program already uses this shortcut. Pick another one.', 'Otro programa ya usa este atajo. Elige otro.')
+
 // MARK: bienvenida
 
 function Welcome({ s, go }: { s: AppState; go: (p: Pane) => void }) {
@@ -114,7 +116,7 @@ function Voice({ s }: { s: AppState }) {
           <option value="RightControl">{T.s('Right Ctrl', 'Ctrl derecho')}</option><option value="RightAlt">{T.s('Right Alt (not AltGr layouts)', 'Alt derecho (no con AltGr)')}</option><option value="off">{T.s('Off', 'Apagado')}</option>
         </select>
       </Row>
-      <Row title={T.s('Start / stop', 'Empezar / parar')} detail={T.s('Hands-free; Esc cancels', 'Manos libres; Esc cancela')}><Accel value={s.settings.dictate} set={a => void api.setSettings({ dictate: a })} /></Row>
+      <Row title={T.s('Start / stop', 'Empezar / parar')} detail={s.busyShortcuts.includes('dictate') ? busyText() : T.s('Hands-free; Esc cancels', 'Manos libres; Esc cancela')}><Accel value={s.settings.dictate} set={a => void api.setSettings({ dictate: a })} /></Row>
       <Row title={T.s('Press Enter after dictating', 'Pulsar Intro al terminar')} detail={T.s('Say «don\'t send» at the end to skip it once', 'Di «no lo envíes» al final para no enviarlo esa vez')}><Toggle on={v.autoEnter} set={x => set({ autoEnter: x })} /></Row>
       <Row title={T.s('Style', 'Estilo')}><select value={v.tone} onChange={e => set({ tone: e.target.value as any })}>
         {(['clean', 'verbatim', 'formal', 'casual', 'prompt'] as const).map(t => <option key={t} value={t}>{{ clean: T.s('Clean', 'Limpio'), verbatim: T.s('Verbatim', 'Literal'), formal: 'Formal', casual: T.s('Casual', 'Informal'), prompt: T.s('Prompt for an AI', 'Prompt para una IA') }[t]}</option>)}</select></Row>
@@ -237,6 +239,9 @@ function Pro({ s }: { s: AppState }) {
 function General({ s }: { s: AppState }) {
   const [login, setLogin] = useState(false)
   useEffect(() => { void api.loginGet().then(setLogin) }, [])
+  const busy = (id: string) => s.busyShortcuts.includes(id) ? busyText() : undefined
+  const mod = s.settings.keyModifier.replace('Control', 'Ctrl')
+  const busyKeys = s.busyShortcuts.filter(id => /^[1-9]$/.test(id)).map(n => `${mod}+${n}`)
   return <>
     <h1>{T.s('General', 'General')}</h1>
     <Section title={T.s('Agent Bar', 'Agent Bar')}>
@@ -244,10 +249,10 @@ function General({ s }: { s: AppState }) {
       <Row title={T.s('Open at login', 'Abrir al iniciar sesión')}><Toggle on={login} set={v => void api.loginSet(v).then(setLogin)} /></Row>
     </Section>
     <Section title={T.s('Shortcuts', 'Atajos')} footer={T.s('Ctrl+Alt+number is AltGr+number on many keyboards (@, #, |), so keys use Ctrl+Shift by default.', 'Ctrl+Alt+número es AltGr+número en muchos teclados (@, #, |): por eso las teclas usan Ctrl+Mayús por defecto.')}>
-      <Row title={T.s('Keys 1–9', 'Teclas 1–9')}><select value={s.settings.keyModifier} onChange={e => void api.setSettings({ keyModifier: e.target.value })}>
+      <Row title={T.s('Keys 1–9', 'Teclas 1–9')} detail={busyKeys.length ? `${busyKeys.join(', ')}: ${busyText()}` : undefined}><select value={s.settings.keyModifier} onChange={e => void api.setSettings({ keyModifier: e.target.value })}>
         {['Control+Shift', 'Control+Alt', 'Alt+Shift', 'Control+Alt+Shift'].map(m => <option key={m} value={m}>{m.replace('Control', 'Ctrl')}+1…9</option>)}</select></Row>
-      <Row title={T.s('Show or hide the bar', 'Mostrar u ocultar la barra')}><Accel value={s.settings.toggleBar} set={a => void api.setSettings({ toggleBar: a })} /></Row>
-      <Row title={T.s('Agents board', 'Tablero de agentes')}><Accel value={s.settings.board} set={a => void api.setSettings({ board: a })} /></Row>
+      <Row title={T.s('Show or hide the bar', 'Mostrar u ocultar la barra')} detail={busy('toggleBar')}><Accel value={s.settings.toggleBar} set={a => void api.setSettings({ toggleBar: a })} /></Row>
+      <Row title={T.s('Agents board', 'Tablero de agentes')} detail={busy('board')}><Accel value={s.settings.board} set={a => void api.setSettings({ board: a })} /></Row>
     </Section>
   </>
 }
