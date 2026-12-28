@@ -1,8 +1,9 @@
-import { BrowserWindow, Menu, Notification, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, screen, session, shell } from 'electron'
+import { BrowserWindow, Menu, Notification, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, screen, session, shell, systemPreferences } from 'electron'
 import { spawn } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import { T, setLanguage } from '../core/i18n'
+import { DoctorInput, checks, report } from '../core/doctor'
 import * as KT from '../core/keyText'
 import { DeskKey, allows, exeBase, installPack, ruleName, traderPacks } from '../core/keys'
 import { activate, founderUntil, isPro, lemonPost, longDay } from '../core/license'
@@ -87,6 +88,17 @@ function state() {
     packs: traderPacks().map(p => ({ id: p.id, name: p.name, about: p.about, installed: p.keys.every(k => keys.some(x => x.text === k.text && JSON.stringify(x.apps) === JSON.stringify(k.apps))) })),
     rules: Object.fromEntries(keys.flatMap(k => k.apps).map(r => [r, ruleName(r)])),
     previews: Object.fromEntries(keys.map(k => [k.id, KT.preview(k.text)])),
+  }
+}
+
+/** Los datos del Diagnóstico (la lógica está en core/doctor.ts). Ni abre el micrófono ni llama a OpenAI. */
+function doctorInput(): DoctorInput {
+  let mic: DoctorInput['mic'] = 'unknown'
+  try { mic = systemPreferences.getMediaAccessStatus('microphone') } catch (e) { console.warn('mic status failed', e) }
+  const s = store.getSettings()
+  return {
+    version: app.getVersion(), windows: os.release(), hasOpenAIKey: !!store.readSecret('openai'), mic,
+    holdKey: s.holdKey, holdListening: holdToTalk !== null, busyShortcuts, update: update?.version ?? null,
   }
 }
 
@@ -337,6 +349,9 @@ function ipc() {
   // la clave se lee aquí y no vuelve a la ventana: solo el resultado
   ipcMain.handle('voice:test', () => testKey(store.readSecret('openai') ?? '', store.getSettings().voice))
   ipcMain.handle('voice:toggle', () => dictation.toggle())
+  ipcMain.handle('doctor', () => checks(doctorInput()))
+  // se copia aquí: la página de Ajustes no tiene permiso de portapapeles
+  ipcMain.handle('doctor:copy', async () => { await clipboard.writeText(report(doctorInput(), new Date())) })
   ipcMain.on('voice:audio', (_e, audio: Uint8Array, mime: string, peakDb: number) => { void dictation.deliver(audio, mime, peakDb) })
   ipcMain.on('voice:failed', (_e, reason: string) => dictation.failed(reason))
   ipcMain.handle('license:activate', async (_e, code: string) => { const r = await activateLicense(code); pushState(); return r.message })

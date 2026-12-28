@@ -1,3 +1,4 @@
+import type { Check } from '../core/doctor'
 import type { DeskKey } from '../core/keys'
 import type { Settings } from '../main/store'
 
@@ -45,6 +46,8 @@ export interface AgentBarAPI {
   setOpenAIKey(key: string | null): Promise<{ ok: boolean; message: string }>
   testOpenAIKey(): Promise<{ ok: boolean; message: string }>
   toggleDictation(): Promise<void>
+  doctor(): Promise<Check[]>
+  copyDoctorReport(): Promise<void>
   sendAudio(audio: Uint8Array, mime: string, peakDb: number): void
   voiceFailed(reason: string): void
   activateLicense(code: string): Promise<string>

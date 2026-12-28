@@ -7,9 +7,10 @@ import type { Dictation } from './dictation'
  */
 const CODES: Record<string, number> = { RightControl: 3613, RightAlt: 3640 }
 
-export function installHoldToTalk(dictation: Dictation, initial: string): (key: string) => void {
+/** Devuelve cómo cambiar de tecla, o null si el módulo no carga o no arranca (lo cuenta el Diagnóstico). */
+export function installHoldToTalk(dictation: Dictation, initial: string): ((key: string) => void) | null {
   let hook: any = null
-  try { hook = require('uiohook-napi').uIOhook } catch { return () => {} }
+  try { hook = require('uiohook-napi').uIOhook } catch { return null }
   let code = CODES[initial] ?? 0
   let down = false, mine = false, spoiled = false
   hook.on('keydown', (e: { keycode: number }) => {
@@ -30,6 +31,6 @@ export function installHoldToTalk(dictation: Dictation, initial: string): (key: 
     mine = false
     if (dictation.heldFor() < 300) dictation.cancel(); else dictation.stop()
   })
-  try { hook.start() } catch { return () => {} }
+  try { hook.start() } catch { return null }
   return key => { code = CODES[key] ?? 0 }
 }

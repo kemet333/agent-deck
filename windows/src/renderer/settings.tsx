@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowDown, ArrowUp, BadgeCheck, Bot, Info, Keyboard, Mic, Plus, Settings as Gear, Sparkles, Trash2, TrendingUp } from 'lucide-react'
+import { Check, MARKS } from '../core/doctor'
 import { setLanguage, T } from '../core/i18n'
 import { DeskKey, makeKey, defaults } from '../core/keys'
 import * as Tr from '../core/trading'
@@ -269,6 +270,22 @@ function General({ s }: { s: AppState }) {
   </>
 }
 
+function Diagnostics() {
+  const [checks, setChecks] = useState<Check[]>([]), [msg, setMsg] = useState('')
+  const read = () => { setMsg(''); void api.doctor().then(setChecks) }
+  useEffect(read, [])
+  const copy = () => void api.copyDoctorReport().then(() => setMsg(T.s('Report copied.', 'Informe copiado.')), () => setMsg(T.s("Couldn't copy the report.", 'No se ha podido copiar el informe.')))
+  // «Acerca de» es este mismo panel: subir hasta la fila de actualizar
+  const open = (pane: string) => { document.querySelector('main')?.scrollTo(0, 0); void api.openSettings(pane) }
+  return <Section title={T.s('Diagnostics', 'Diagnóstico')} footer={T.s('The report has the version, Windows, the date and these checks. Nothing is sent.', 'El informe lleva la versión, Windows, la fecha y estas comprobaciones. No se envía nada.')}>
+    {checks.map(c => <Row key={c.id} title={`${MARKS[c.level]} ${c.title}`} detail={c.detail}>{c.pane && <button onClick={() => open(c.pane!)}>{T.s('Open', 'Abrir')}</button>}</Row>)}
+    <Row title={T.s('Report', 'Informe')} detail={msg || undefined}>
+      <button onClick={read}>{T.s('Check again', 'Volver a comprobar')}</button>
+      <button className="primary" onClick={copy}>{T.s('Copy report', 'Copiar informe')}</button>
+    </Row>
+  </Section>
+}
+
 function About({ s }: { s: AppState }) {
   return <>
     <h1>{T.s('About', 'Acerca de')}</h1>
@@ -281,6 +298,7 @@ function About({ s }: { s: AppState }) {
       {s.update && <Row title={T.s('What’s new', 'Novedades')}><button onClick={() => void api.openURL(s.update!.url)}>{T.s('Open', 'Abrir')}</button></Row>}
       <Row title="getagentbar.com"><button onClick={() => void api.openURL('https://getagentbar.com')}>{T.s('Open', 'Abrir')}</button></Row>
     </Section>
+    <Diagnostics />
     <Section title={T.s('Still Mac-only', 'Todavía solo en el Mac')}>
       <ul className="missing">
         <li>{T.s('Order by risk in the TradingView ticket ({order buy}), voice orders and armed orders: they read TradingView through macOS Accessibility.', 'La orden por riesgo en el ticket de TradingView ({orden compra}), las órdenes por voz y las armadas: leen TradingView por la Accesibilidad de macOS.')}</li>
