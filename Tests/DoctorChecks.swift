@@ -55,6 +55,26 @@ struct DoctorChecks {
         f = i; f.lastFn = now.addingTimeInterval(-180)
         check(Doctor.checks(f).first { $0.id == "fn" }?.detail.contains("3 min") == true, "último uso de Fn")
 
+        // Fn sin escuchar con permiso: primero que vuelve sola, luego reiniciar y por último Accesibilidad
+        var deaf = i; deaf.fnReady = false
+        let withPerm = Doctor.checks(deaf).first { $0.id == "fn" }
+        let alone = withPerm?.detail.range(of: T.s("by itself", "Vuelve sola"))
+        let restart = withPerm?.detail.range(of: T.s("restart Agent Bar", "reinicia Agent Bar"))
+        let regrant = withPerm?.detail.range(of: T.s("Turn Accessibility off and on", "quita y vuelve a dar Accesibilidad"))
+        if let alone, let restart, let regrant {
+            check(alone.lowerBound < restart.lowerBound && restart.lowerBound < regrant.lowerBound, "Fn con permiso: vuelve sola, reiniciar, Accesibilidad, en ese orden")
+        } else {
+            check(false, "Fn con permiso: faltan consejos: \(withPerm?.detail ?? "")")
+        }
+        check(withPerm?.level == .fail && withPerm?.actions.map(\.fix) == [.accessibility], "Fn con permiso: fallo y abre Accesibilidad")
+
+        // sin permiso: dice que falta y que no hace falta reiniciar
+        deaf.accessibility = false
+        let noPerm = Doctor.checks(deaf).first { $0.id == "fn" }
+        check(noPerm?.detail.contains(T.s("permission is missing", "Falta el permiso")) == true, "Fn sin permiso: dice que falta")
+        check(noPerm?.detail.lowercased().contains(T.s("restart agent bar", "reinicia agent bar")) == false, "Fn sin permiso: no aconseja reiniciar")
+        check(noPerm?.level == .fail && noPerm?.actions.map(\.fix) == [.accessibility], "Fn sin permiso: fallo y abre Accesibilidad")
+
         // Claude Code: copia vieja manda sobre todo lo demás; sin Claude Code, nada que arreglar
         var c = i; c.hooksOld = true; c.hooksInstalled = false; c.alertsPaused = true
         let cc = Doctor.checks(c).first { $0.id == "claude" }
