@@ -94,9 +94,10 @@ function Bar() {
 
   if (s.settings.collapsed) {
     return <div className="orb-wrap">
-      <button className={`orb ${voice}`} title={T.s('Show the bar', 'Mostrar la barra')} onClick={() => void api.collapse()}
+      <button className={`orb ${voice}`} title={s.note || T.s('Show the bar', 'Mostrar la barra')} onClick={() => void api.collapse()}
         style={{ ['--lvl' as any]: level }}>
         {voice === 'working' ? <Loader size={20} className="spin" /> : voice === 'listening' ? <Mic size={20} /> : <span className="mark" />}
+        {s.note && <b className="orb-dot" />}
       </button>
     </div>
   }

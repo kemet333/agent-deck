@@ -6,6 +6,7 @@ import { T, setLanguage } from '../core/i18n'
 import * as KT from '../core/keyText'
 import { DeskKey, allows, exeBase, installPack, ruleName, traderPacks } from '../core/keys'
 import { activate, founderUntil, isPro, lemonPost, longDay } from '../core/license'
+import { noteNeedsNotification } from '../core/notes'
 import { Shortcut, registerShortcutList } from '../core/shortcuts'
 import { testKey, validKey } from '../core/voice'
 import { BoardEngine } from './boardEngine'
@@ -53,11 +54,18 @@ app.on('second-instance', (_e, argv) => {
   if (url) openURL(url); else showBar()
 })
 
-function flashNote(text: string, seconds = 4) {
+/** `callerNotifies`: quien llama ya muestra su propia notificación de Windows. */
+function flashNote(text: string, seconds = 4, callerNotifies = false) {
   note = text
   if (noteTimer) clearTimeout(noteTimer)
   noteTimer = setTimeout(() => { note = ''; pushState() }, seconds * 1000)
   pushState()
+  // con la barra plegada el orbe no tiene sitio para el texto: sale también como notificación
+  try {
+    if (noteNeedsNotification(text, store.getSettings().collapsed, callerNotifies) && Notification.isSupported()) {
+      new Notification({ title: 'Agent Bar', body: text, silent: true }).show()
+    }
+  } catch (e) { console.warn('note notification failed', e) } // el dictado y las teclas siguen
 }
 
 function pushState() {
@@ -269,8 +277,8 @@ function openURL(raw: string) {
     case 'copilot':
       if (q('key') && copilot) {
         const ok = copilot.connect(q('key'))
+        showBar() // antes de la nota: ya desplegada, no hace falta notificación
         flashNote(ok ? T.s('Kemet copilot connected: open TradingView', 'Copiloto de Kemet conectado: abre TradingView') : (copilot.status().problem ?? T.s("That key didn't work", 'Esa clave no ha valido')), 5)
-        showBar()
       } else openSettings('trading')
       break
   }
@@ -398,7 +406,7 @@ app.whenReady().then(() => {
   copilot = new CopilotLive({
     settings: () => store.getSettings(), readKey: () => store.readSecret('kemet'), writeKey: k => store.writeSecret('kemet', k),
     alert: (title, body) => {
-      flashNote(`${title} · ${body}`, 8)
+      flashNote(`${title} · ${body}`, 8, true)
       if (Notification.isSupported()) new Notification({ title, body, silent: false }).show()
     },
     changed: pushState,
