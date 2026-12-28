@@ -15,7 +15,7 @@ vi.mock('../src/main/store', () => ({
 vi.mock('../src/core/voice', async original => ({ ...(await original<object>()), transcribe: vi.fn(), transform: vi.fn() }))
 
 function setup() {
-  const hooks = { command: vi.fn(), note: vi.fn(), state: vi.fn(), openVoiceSettings: vi.fn(), copy: vi.fn() }
+  const hooks = { command: vi.fn(), note: vi.fn(), state: vi.fn(), openVoiceSettings: vi.fn(), copy: vi.fn(), firstKept: vi.fn() }
   return { d: new Dictation(hooks), hooks }
 }
 const states = (t: ReturnType<typeof setup>) => t.hooks.state.mock.calls.map(c => c[0])
@@ -118,5 +118,67 @@ describe('dictado', () => {
     await t.d.deliver(speech(), 'audio/webm', -20)
     expect(transcribe).not.toHaveBeenCalled()
     expect(t.hooks.state).not.toHaveBeenCalled()
+  })
+})
+
+describe('lo último dictado', () => {
+  async function dictate(t: ReturnType<typeof setup>, audio = speech(), peakDb = -20) {
+    t.d.start(); t.d.stop()
+    await t.d.deliver(audio, 'audio/webm', peakDb)
+  }
+
+  it('se guarda antes de pegar, sin la orden final de enviar', async () => {
+    const t = setup()
+    let whenPasting = ''
+    vi.mocked(transcribe).mockResolvedValueOnce('hola mundo, send it')
+    vi.mocked(sendText).mockImplementationOnce(async () => { whenPasting = t.d.lastText; return true })
+    await dictate(t)
+    expect(whenPasting).toBe('hola mundo')
+    expect(t.d.lastText).toBe('hola mundo')
+  })
+
+  it('avisa solo con el primero y se queda con el más reciente', async () => {
+    const t = setup()
+    expect(t.d.lastText).toBe('')
+    await dictate(t)
+    vi.mocked(transcribe).mockResolvedValueOnce('adiós')
+    await dictate(t)
+    expect(t.d.lastText).toBe('adiós')
+    expect(t.hooks.firstKept).toHaveBeenCalledTimes(1)
+  })
+
+  it('se guarda si la ventana ya no está', async () => {
+    const t = setup()
+    vi.mocked(sendText).mockResolvedValueOnce(false)
+    await dictate(t)
+    expect(t.d.lastText).toBe('hola mundo')
+  })
+
+  it('se guarda si se desconecta el micrófono', async () => {
+    const t = setup()
+    t.d.start()
+    await t.d.deliver(speech(), 'audio/webm', -20)
+    expect(t.d.lastText).toBe('hola mundo')
+  })
+
+  it('se guarda si el pegado lanza un error', async () => {
+    const t = setup()
+    vi.mocked(sendText).mockRejectedValueOnce(new Error('portapapeles ocupado'))
+    await dictate(t)
+    expect(t.d.lastText).toBe('hola mundo')
+    expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('Dictation failed.', 5)
+  })
+
+  it('se conserva el anterior tras una cancelación, un silencio o un fallo de transcripción', async () => {
+    const t = setup()
+    await dictate(t)
+    t.d.start(); t.d.cancel()
+    await t.d.deliver(speech(), 'audio/webm', -20)
+    expect(t.d.lastText).toBe('hola mundo')
+    await dictate(t, speech(), -100)
+    expect(t.d.lastText).toBe('hola mundo')
+    vi.mocked(transcribe).mockRejectedValueOnce(new VoiceError('No connection with OpenAI.'))
+    await dictate(t)
+    expect(t.d.lastText).toBe('hola mundo')
   })
 })

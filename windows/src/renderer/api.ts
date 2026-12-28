@@ -14,6 +14,8 @@ export interface AppState {
   /** Atajos que no se han podido registrar: '1'…'9', 'toggleBar', 'dictate', 'board'. */
   busyShortcuts: string[]
   hasOpenAIKey: boolean
+  /** Hay un dictado que copiar (el texto se queda en el proceso principal). */
+  hasLastDictation: boolean
   license: { pro: boolean; email: string; founderUntil: string | null; kind: 'founder' | 'pro' | null }
   copilot: { connected: boolean; problem: string | null; markets: string[]; symbol: string | null; price?: number | null }
   guard: { count: number; closed: boolean; reopens: string } | null
@@ -46,6 +48,7 @@ export interface AgentBarAPI {
   setOpenAIKey(key: string | null): Promise<{ ok: boolean; message: string }>
   testOpenAIKey(): Promise<{ ok: boolean; message: string }>
   toggleDictation(): Promise<void>
+  copyLastDictation(): Promise<void>
   doctor(): Promise<Check[]>
   copyDoctorReport(): Promise<void>
   sendAudio(audio: Uint8Array, mime: string, peakDb: number): void

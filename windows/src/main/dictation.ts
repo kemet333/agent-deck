@@ -17,6 +17,8 @@ export interface DictationHooks {
   state: (s: 'idle' | 'listening' | 'working') => void
   openVoiceSettings: () => void
   copy: (text: string) => void
+  /** Ya hay un dictado que recuperar: solo se llama la primera vez. */
+  firstKept: () => void
 }
 
 export class Dictation {
@@ -25,9 +27,20 @@ export class Dictation {
   private startedAt = 0
   /** El audio que se está transcribiendo: «asked» si se pidió parar; «lost» si llegó solo (micrófono desconectado). */
   private heard: 'asked' | 'lost' | null = null
+  /** Lo último dictado, por si no llegó a la ventana. Solo en memoria: ni disco ni registros. */
+  private last = ''
   constructor(private hooks: DictationHooks) {}
 
   get active() { return this.phase !== 'idle' }
+
+  get lastText() { return this.last }
+
+  private keep(text: string) {
+    if (!text) return
+    const first = !this.last
+    this.last = text
+    if (first) this.hooks.firstKept()
+  }
 
   start(): boolean {
     if (this.phase !== 'idle') return false
@@ -87,6 +100,7 @@ export class Dictation {
       const cmd = trailingCommand(text); text = cmd.text
       const tone = toneFor(p, text, isAIApp(target?.exe ?? '', target?.title ?? ''))
       try { text = await transform(text, key, p, tone) } catch (e) { if (!(e instanceof VoiceError)) throw e /* se queda la transcripción */ }
+      this.keep(text) // antes de pegar: si el pegado no llega a ningún sitio, se puede recuperar
       if (lost) {
         this.hooks.copy(text)
         this.hooks.note(T.s('The microphone disconnected. What was heard is copied, paste it with Ctrl+V.', 'El micrófono se ha desconectado. Lo que se oyó está copiado, pégalo con Ctrl+V.'), 6)
