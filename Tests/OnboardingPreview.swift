@@ -24,8 +24,8 @@ struct OnboardingPreview {
         let store = DeskStore()
         let voice = VoiceController(storage: VoiceStorage(folder: DeskStore.folder), keyProvider: { "" }, microphonePermission: { false }, frontApp: { ("Preview", "test.synthetic") })
         for page in [0, 7] {
-            // con openTrader, como en la app: la primera página incluye la fila del modo trader
-            let view = OnboardingView(store: store, voice: voice, connectClaude: {}, openTrader: {}, finish: {}, page: page)
+            // con openTrader y openPro, como en la app: la primera página incluye las filas del modo trader y de fundadores
+            let view = OnboardingView(store: store, voice: voice, connectClaude: {}, openTrader: {}, openPro: {}, finish: {}, page: page)
                 .background(Color(nsColor: .windowBackgroundColor))
             let host = NSHostingView(rootView: view)
             host.frame = NSRect(origin: .zero, size: host.fittingSize)

@@ -278,11 +278,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func openTutorial() {
         if tutorialWindow == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 700), styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.title = T.s("Welcome to Agent Bar", "Bienvenido a Agent Bar"); w.isReleasedWhenClosed = false
             w.contentView = NSHostingView(rootView: OnboardingView(store: store, voice: store.voice,
                 connectClaude: { [weak self] in self?.connectClaude() },
                 openTrader: { [weak self] in UserDefaults.standard.set(true, forKey: "tutorialDone"); self?.tutorialWindow?.close(); self?.openTrader() },
+                openPro: { [weak self] in self?.showDashboard(pane: .pro) },
                 finish: { [weak self] in UserDefaults.standard.set(true, forKey: "tutorialDone"); self?.tutorialWindow?.close(); self?.store.collapsed = false; self?.panel.orderFrontRegardless() }))
             w.center(); tutorialWindow = w
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in UserDefaults.standard.set(true, forKey: "tutorialDone") }
