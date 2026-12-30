@@ -5,6 +5,7 @@ import { Check, MARKS } from '../core/doctor'
 import { setLanguage, T } from '../core/i18n'
 import { DeskKey, makeKey, defaults } from '../core/keys'
 import * as Tr from '../core/trading'
+import { welcomeSteps } from '../core/welcome'
 import { AppState, api } from './api'
 import { ICONS, KeyIcon } from './icons'
 import './settings.css'
@@ -29,16 +30,12 @@ const busyText = () => T.s('Another program already uses this shortcut. Pick ano
 // MARK: bienvenida
 
 function Welcome({ s, go }: { s: AppState; go: (p: Pane) => void }) {
-  const steps: [string, string, Pane][] = [
-    [T.s('Click in your chat, then a key', 'Haz clic en tu chat y luego en una tecla'), T.s(`The bar types into the window in front: Claude, ChatGPT, Cursor, a terminal. Keys 1–9 also work with ${s.settings.keyModifier.replace('Control', 'Ctrl')}+1…9.`, `La barra escribe en la ventana de delante: Claude, ChatGPT, Cursor, una terminal. Las teclas 1–9 también van con ${s.settings.keyModifier.replace('Control', 'Ctrl').replace('Shift', 'Mayús')}+1…9.`), 'keys'],
-    [T.s('Talk instead of typing', 'Habla en vez de escribir'), T.s('Hold Right Ctrl, speak and release. It uses your own OpenAI key.', 'Mantén Ctrl derecho, habla y suelta. Usa tu propia clave de OpenAI.'), 'voice'],
-    [T.s('Kemet Automate founders', 'Fundadores de Kemet Automate'), T.s('Paste your KEMET- code from kemet-capital.com/welcome to turn on a year of Pro.', 'Pega tu código KEMET- de kemet-capital.com/welcome para activar un año de Pro.'), 'pro'],
-    [T.s('Traders', 'Traders'), T.s('Trader keys for TradingView and Tradovate, the risk calculator, the Brake and the Kemet copilot.', 'Teclas de trader para TradingView y Tradovate, la calculadora por riesgo, el Freno y el copiloto de Kemet.'), 'trading'],
-  ]
+  const { holdKey, dictate, keyModifier } = s.settings
+  const steps = welcomeSteps({ hasOpenAIKey: s.hasOpenAIKey, holdKey, dictate, keyModifier, pro: s.license.pro })
   return <>
     <h1>{T.s('Welcome to Agent Bar', 'Bienvenido a Agent Bar')}</h1>
     <p className="lead">{T.s('A bar of keys that types what you always type to your AI, and your voice when you would rather talk.', 'Una barra de teclas que escribe lo que siempre le escribes a tu IA, y tu voz cuando prefieres hablar.')}</p>
-    <div className="steps">{steps.map(([t, d, p], i) => <button key={p} className="step" onClick={() => go(p)}><em>{i + 1}</em><b>{t}</b><span>{d}</span></button>)}</div>
+    <div className="steps">{steps.map((x, i) => <button key={x.pane} className="step" onClick={() => go(x.pane)}><em>{x.done ? '✓' : i + 1}</em><b>{x.title}</b><span>{x.text}</span></button>)}</div>
   </>
 }
 
@@ -121,7 +118,8 @@ function Voice({ s }: { s: AppState }) {
             <button disabled={testing} onClick={() => void test()}>{testing ? T.s('Testing…', 'Probando…') : T.s('Test key', 'Probar clave')}</button>
             <button onClick={remove}>{T.s('Remove', 'Quitar')}</button></>
           : <><input type="password" placeholder="sk-…" value={key} onChange={e => setKey(e.target.value)} style={{ width: 220 }} />
-            <button className="primary" onClick={async () => { const r = await api.setOpenAIKey(key); setMsg(r.message); if (r.ok) setKey('') }}>{T.s('Save', 'Guardar')}</button></>}
+            <button className="primary" onClick={async () => { const r = await api.setOpenAIKey(key); setMsg(r.message); if (r.ok) setKey('') }}>{T.s('Save', 'Guardar')}</button>
+            <button onClick={() => void api.openURL('https://platform.openai.com/api-keys')}>{T.s('Create a key', 'Crear una clave')}</button></>}
       </Row>
       {msg && <p className="msg">{msg}</p>}
       <Row title={T.s('Hold to talk', 'Mantener para hablar')} detail={T.s('Hold, speak, release: it types where your cursor was', 'Mantén, habla y suelta: escribe donde estaba el cursor')}>
