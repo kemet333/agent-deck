@@ -24,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var voiceHotkeys: VoiceHotkeys?
     var voiceWindow: NSWindow?
     var tutorialWindow: NSWindow?
+    /// Reiniciando desde el tutorial para cambiar de idioma: que cerrar su ventana no lo dé por visto.
+    var switchingLanguage = false
     var traderWindow: NSWindow?
     var proWindow: NSWindow?
     var flowWindow: NSWindow?
@@ -284,11 +286,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 connectClaude: { [weak self] in self?.connectClaude() },
                 openTrader: { [weak self] in UserDefaults.standard.set(true, forKey: "tutorialDone"); self?.tutorialWindow?.close(); self?.openTrader() },
                 openPro: { [weak self] in self?.showDashboard(pane: .pro) },
-                finish: { [weak self] in UserDefaults.standard.set(true, forKey: "tutorialDone"); self?.tutorialWindow?.close(); self?.store.collapsed = false; self?.panel.orderFrontRegardless() }))
+                changeLanguage: { [weak self] language in self?.changeTutorialLanguage(language) },
+                finish:{ [weak self] in UserDefaults.standard.set(true, forKey: "tutorialDone"); self?.tutorialWindow?.close(); self?.store.collapsed = false; self?.panel.orderFrontRegardless() }))
             w.center(); tutorialWindow = w
-            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in UserDefaults.standard.set(true, forKey: "tutorialDone") }
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if self?.switchingLanguage != true { UserDefaults.standard.set(true, forKey: "tutorialDone") }
+                }
+            }
         }
         tutorialWindow?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+    }
+    /// El selector de la primera página del tutorial: guarda el idioma y reinicia. El tutorial queda sin ver, aunque se
+    /// hubiera abierto desde Ajustes, para que vuelva a abrirse ya en ese idioma.
+    func changeTutorialLanguage(_ language: String) {
+        switchingLanguage = true
+        UserDefaults.standard.set(language, forKey: T.languageKey)
+        UserDefaults.standard.set(false, forKey: "tutorialDone")
+        relaunch()
+    }
+    /// Abre otra copia de esta app cuando esta ya se ha cerrado, para cambiar de idioma.
+    func relaunch() {
+        let path = Bundle.main.bundleURL.path
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "sleep 0.6; /usr/bin/open \"$0\"", path]
+        try? p.run(); NSApp.terminate(nil)
     }
     /// Modo trader (0.25): Agent Bar listo para operar en dos minutos.
     @objc func openTrader() {
@@ -349,13 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 toggleBar: { [weak self] in self?.togglePanel() },
                 moveToApplications: { [weak self] in UserDefaults.standard.set(false, forKey: "neverMoveToApplications"); _ = self?.offerMoveToApplications() },
                 quit: { [weak self] in self?.quit() },
-                relaunch: {
-                    // abre otra copia de esta app cuando esta ya se ha cerrado, para cambiar de idioma
-                    let path = Bundle.main.bundleURL.path
-                    let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
-                    p.arguments = ["-c", "sleep 0.6; /usr/bin/open \"$0\"", path]
-                    try? p.run(); NSApp.terminate(nil)
-                })
+                relaunch: { [weak self] in self?.relaunch() })
             dashWindow = makeDashboardWindow(root: DashboardView(store: store, voice: store.voice, actions: actions, pane: pane ?? .general))
         }
         dashWindow?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)

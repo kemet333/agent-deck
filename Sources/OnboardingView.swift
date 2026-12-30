@@ -13,6 +13,8 @@ struct OnboardingView: View {
     var openTrader: (() -> Void)? = nil
     /// Fundadores de Kemet Automate: lleva a donde se pega el código KEMET-.
     var openPro: (() -> Void)? = nil
+    /// Cambiar de idioma desde la primera página ("en" o "es"); sin él no sale el selector.
+    var changeLanguage: ((String) -> Void)? = nil
     let finish: () -> Void
 
     @State var page = 0
@@ -101,6 +103,23 @@ struct OnboardingView: View {
                 if let openTrader {
                     permissionRow(false, T.s("Do you trade?", "¿Operas?"), T.s("Trader mode: your TradingView alerts with your size and a Brake on overtrading.", "Modo trader: tus alertas de TradingView con tu tamaño y un Freno contra el sobretrading."), T.s("Trader mode…", "Modo trader…"), openTrader)
                 }
+            }
+        }
+        // a la altura del icono y por encima de la página: no quita altura a las filas
+        .overlay(alignment: .topTrailing) { languagePicker }
+    }
+
+    /// El mismo cambio que Ajustes → General → Idioma, a la vista en la primera página.
+    @ViewBuilder private var languagePicker: some View {
+        if let changeLanguage {
+            VStack(alignment: .trailing, spacing: 3) {
+                Picker(T.s("Language", "Idioma"), selection: Binding(get: { T.es ? "es" : "en" }, set: { v in
+                    guard v != (T.es ? "es" : "en") else { return }
+                    changeLanguage(v)
+                })) { Text("English").tag("en"); Text("Español").tag("es") }
+                    .pickerStyle(.segmented).controlSize(.small).labelsHidden().fixedSize()
+                Text(T.s("Agent Bar restarts to switch.", "Agent Bar se reinicia para cambiarlo."))
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
