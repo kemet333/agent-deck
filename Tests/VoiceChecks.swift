@@ -234,6 +234,73 @@ struct VoiceChecks {
         ready.discardDraft();ready.importFile(link);check("symlink cannot bypass limit or retain oversized audio",ready.phase == .failed && !ready.canRetry)
         let pipe=root.appendingPathComponent("pipe.wav");guard mkfifo(pipe.path,0o600)==0 else{fatalError("fixture fifo")}
         do{_=try VoiceAudioFile.read(pipe);fatalError("Expected pipe rejection")}catch{check("pipe is rejected without waiting for a writer",true)}
+        // si falla la transcripción, la grabación se guarda en memoria hasta reintentarla o descartarla (antes se borraba a los 6 s)
+        do{
+            var currentKey="sk-synthetic-old",deliveries=0
+            let briefFolder=root.appendingPathComponent("saved-brief")
+            // el aviso del fallo dura 20 ms: así se ve la vuelta a reposo sin esperar 6 s
+            let brief=VoiceController(storage:VoiceStorage(folder:briefFolder),client:api,recorder:FakeRecorder(),keyProvider:{currentKey},microphonePermission:{true},captureTarget:{_ in capturedTarget},deliverText:{_,_,_,_,_,_,done in deliveries+=1;done(.success(()))},frontApp:{("Synthetic app","test.synthetic")},failureReset:0.02)
+            brief.preferences.autoPaste=true;brief.preferences.tone = .verbatim
+            MockHTTP.configure{_ in .init(status:500,body:json(["error":"down"]))}
+            brief.start();await wait{brief.phase == .listening};brief.stop();await wait{brief.phase == .idle}
+            check("failed transcription keeps the recording after going back to idle",brief.canRetry && brief.hasSavedRecording && brief.message.isEmpty && brief.draft.isEmpty && brief.history.isEmpty)
+            let files=try FileManager.default.contentsOfDirectory(at:briefFolder,includingPropertiesForKeys:nil)
+            check("saved recording is never written to disk or voice.log",!files.isEmpty && files.allSatisfy{((try? Data(contentsOf:$0)) ?? Data()).range(of:Data("synthetic recording only".utf8)) == nil})
+            brief.retry();check("retrying a saved recording is an active operation",brief.phase == .transcribing && !brief.canRetry)
+            await wait{brief.phase == .idle};check("a retry that fails again keeps the recording",brief.canRetry && brief.hasSavedRecording)
+            currentKey="sk-synthetic-new";brief.preferences.transcriptionModel="gpt-synthetic-2"
+            MockHTTP.configure{r in
+                precondition(r.url!.path.contains("transcriptions") && r.value(forHTTPHeaderField:"Authorization")=="Bearer sk-synthetic-new")
+                let b=String(decoding:body(r),as:UTF8.self);precondition(b.contains("gpt-synthetic-2") && b.contains("recording.m4a") && b.contains("synthetic recording only"))
+                return .init(body:json(["text":"Recovered dictation."]))
+            }
+            brief.retry();await wait{brief.phase == .draft}
+            check("retry uses the current key and settings and leaves a draft",brief.draft=="Recovered dictation." && brief.history.first?.text=="Recovered dictation." && brief.history.first?.source=="Synthetic target")
+            check("retry never delivers to the old chat",deliveries==0 && !brief.canInsertOriginal)
+            check("a successful retry deletes the recording",!brief.hasSavedRecording)
+            brief.discardDraft();MockHTTP.configure{_ in .init(status:500,body:json(["error":"down"]))}
+            brief.start();await wait{brief.phase == .listening};brief.stop();await wait{brief.phase == .idle}
+            brief.draft="Unsaved note";MockHTTP.configure{_ in .init(body:json(["text":"Second recovery."]))}
+            brief.retry();await wait{brief.phase == .draft}
+            check("retry saves a pending draft to history first",brief.draft=="Second recovery." && brief.history.contains{$0.text=="Unsaved note" && $0.kind=="draft"})
+            brief.discardDraft();MockHTTP.configure{_ in .init(body:json(["text":"   "]))}
+            brief.start();await wait{brief.phase == .listening};brief.stop();await wait{brief.phase == .idle}
+            check("a reply without speech does not keep the recording",!brief.canRetry && !brief.hasSavedRecording && deliveries==0)
+
+            // con el plazo de siempre (6 s): todo esto pasa mientras el aviso del fallo sigue a la vista
+            var steadyDeliveries=0,workspaceOpens=0
+            let steady=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("saved-steady")),client:api,recorder:FakeRecorder(),keyProvider:{"sk-synthetic-only"},microphonePermission:{true},captureTarget:{_ in capturedTarget},deliverText:{_,_,_,_,_,_,done in steadyDeliveries+=1;done(.success(()))},frontApp:{("Synthetic app","test.synthetic")})
+            steady.showWorkspace={workspaceOpens+=1}
+            steady.preferences.autoPaste=true;steady.preferences.tone = .verbatim
+            MockHTTP.configure{_ in .init(status:500,body:json(["error":"down"]))}
+            steady.start();await wait{steady.phase == .listening};steady.stop();await wait{steady.phase == .failed}
+            check("failure message keeps the reason and says the recording is saved",steady.message.contains("HTTP 500") && steady.message.contains(T.s("The recording is saved","La grabación está guardada")) && steady.canRetry)
+            MockHTTP.configure{_ in .init(body:json(["text":"New dictation."]))}
+            steady.start();await wait{steady.phase == .listening}
+            check("a new dictation starts right after the failure without opening the window",workspaceOpens==0 && steady.message.isEmpty)
+            steady.stop();await wait{steady.phase == .idle}
+            check("a successful new dictation keeps the saved recording",steadyDeliveries==1 && steady.hasSavedRecording && steady.canRetry)
+            steady.start();await wait{steady.phase == .listening};steady.cancel()
+            check("cancelling another dictation keeps the saved recording",steady.phase == .idle && steady.hasSavedRecording && steady.canRetry)
+            steady.discardDraft();check("discard deletes the saved recording",!steady.hasSavedRecording && !steady.canRetry && steady.phase == .idle)
+
+            MockHTTP.configure{_ in .init(status:500,body:json(["error":"down"]))}
+            steady.importFile(audioFile);await wait{steady.phase == .failed};check("failed file transcription keeps the file audio",steady.hasSavedRecording && steady.canRetry)
+            // otro archivo se transcribe, pero falla su limpieza: Reintentar sigue siendo el del texto y la grabación no se toca
+            steady.preferences.tone = .clean
+            MockHTTP.configure{r in r.url!.path.contains("transcriptions") ? .init(body:json(["text":"Second file transcript"])):.init(status:429,body:json(["error":"quota"]))}
+            steady.importFile(audioFile);await wait{steady.phase == .failed && !steady.raw.isEmpty}
+            MockHTTP.configure{r in precondition(r.url!.path=="/v1/responses");return .init(body:response("Second file, clean."))}
+            steady.retry();await wait{steady.phase == .draft};check("cleanup retry goes first and keeps the saved recording",steady.draft=="Second file, clean." && steady.hasSavedRecording)
+            steady.preferences.tone = .verbatim
+            MockHTTP.configure{_ in .init(body:json(["text":"MUST NEVER APPEAR"]),delay:0.08)}
+            steady.retry();steady.cancel();try? await Task.sleep(nanoseconds:120_000_000)
+            check("cancelling a retry keeps the saved recording",steady.phase == .idle && steady.draft.isEmpty && steady.hasSavedRecording)
+            MockHTTP.configure{r in let b=String(decoding:body(r),as:UTF8.self);precondition(b.contains("recording.wav") && b.contains("synthetic file"));return .init(body:json(["text":"Recovered file."]))}
+            steady.retry();await wait{steady.phase == .draft}
+            check("retrying a file keeps its name and origin",steady.draft=="Recovered file." && steady.history.first?.source=="fixture.wav" && !steady.hasSavedRecording && steadyDeliveries==1)
+            brief.shutdown();steady.shutdown()
+        }
         // órdenes dichas al final
         let c1=SpokenCommands.parse("Revisa el login, y envíalo.");check("spoken «y envíalo» sends and is removed",c1.text=="Revisa el login" && c1.send==true)
         let c2=SpokenCommands.parse("Arregla el test, no lo envíes");check("spoken «no lo envíes» holds Enter",c2.text=="Arregla el test" && c2.send==false)
