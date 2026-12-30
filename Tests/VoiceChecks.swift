@@ -55,6 +55,8 @@ struct VoiceChecks {
     @MainActor static var passed=0
     static let watchdog=Watchdog()
     @MainActor static func check(_ name:String,_ value:@autoclosure()->Bool){guard value() else{fatalError("FAIL "+name)};passed+=1;print("PASS "+name);watchdog.progress(name)}
+    /// Sin protección de archivo: se sospecha (sin confirmar) que con la de la app no se pueden releer con el Mac bloqueado.
+    static func testStorage(_ folder:URL)->VoiceStorage{VoiceStorage(folder:folder,protection:.noFileProtection)}
     static func json(_ value:Any)->Data{try! JSONSerialization.data(withJSONObject:value)}
     static func response(_ text:String)->Data{json(["status":"completed","output":[["type":"reasoning","summary":[]],["type":"message","content":[["type":"output_text","text":text]]]]])}
     @MainActor static func wait(_ condition:()->Bool,file:StaticString=#fileID,line:UInt=#line)async{for _ in 0..<200{if condition(){return};try? await Task.sleep(nanoseconds:5_000_000)};fatalError("Timed out waiting for synthetic operation at \(file):\(line)")}
@@ -141,7 +143,8 @@ struct VoiceChecks {
         check("replacement dollar and slash are literal",prefs.expand("precio")=="$5\\total")
         check("vocabulary filters invalid hint lines",prefs.keywords==["Kemet","NQ"])
         prefs.appTones["com.synthetic.chat"] = .formal;check("tone is scoped to the captured app",prefs.tone(for:"com.synthetic.chat") == .formal && prefs.tone(for:"other") == .clean)
-        let storage=VoiceStorage(folder:root.appendingPathComponent("data"));try storage.save(prefs,name:"voice-settings.json");let settingsJSON=try String(contentsOf:storage.folder.appendingPathComponent("voice-settings.json"),encoding:.utf8);check("settings persist without credentials",storage.loadPreferences().expansions==prefs.expansions && !settingsJSON.contains("apiKey"))
+        check("app voice storage keeps file protection by default",VoiceStorage(folder:root).protection == .completeFileProtectionUnlessOpen)
+        let storage=testStorage(root.appendingPathComponent("data"));try storage.save(prefs,name:"voice-settings.json");let settingsJSON=try String(contentsOf:storage.folder.appendingPathComponent("voice-settings.json"),encoding:.utf8);check("settings persist without credentials",storage.loadPreferences().expansions==prefs.expansions && !settingsJSON.contains("apiKey"))
         let attributes=try FileManager.default.attributesOfItem(atPath:storage.folder.appendingPathComponent("voice-settings.json").path);check("settings are user-private",(attributes[.posixPermissions] as? NSNumber)?.intValue==0o600)
         let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[MockHTTP.self];let session=URLSession(configuration:config),api=OpenAIVoiceClient(session:session)
         MockHTTP.configure{r in
@@ -158,19 +161,19 @@ struct VoiceChecks {
         var invalid=prefs;invalid.language="es\r\ninjected";do{_=try await api.transcribe(audio:Data([1]),filename:"a.wav",key:"sk-synthetic-only",preferences:invalid);fatalError("Expected validation error")}catch{check("invalid language rejected before request",true)}
         do{_=try await api.transcribe(audio:Data([1]),filename:"a.exe",key:"sk-synthetic-only",preferences:prefs);fatalError("Expected format error")}catch{check("unsupported file rejected",true)}
         let recorder=FakeRecorder();var permit:CheckedContinuation<Bool,Never>?
-        let voice=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("controller")),client:api,recorder:recorder,keyProvider:{"sk-synthetic-only"},microphonePermission:{await withCheckedContinuation{permit=$0}},frontApp:{("Synthetic app","test.synthetic")})
+        let voice=VoiceController(storage:testStorage(root.appendingPathComponent("controller")),client:api,recorder:recorder,keyProvider:{"sk-synthetic-only"},microphonePermission:{await withCheckedContinuation{permit=$0}},frontApp:{("Synthetic app","test.synthetic")})
         voice.preferences.autoPaste=false;voice.preferences.tone = .verbatim
         voice.start();await wait{permit != nil};voice.stop();permit?.resume(returning:true);try? await Task.sleep(nanoseconds:20_000_000)
         check("release during permission cannot start microphone later",recorder.starts==0 && voice.phase == .idle)
-        let ready=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("ready")),client:api,recorder:recorder,keyProvider:{"sk-synthetic-only"},microphonePermission:{true},frontApp:{("Synthetic app","test.synthetic")})
+        let ready=VoiceController(storage:testStorage(root.appendingPathComponent("ready")),client:api,recorder:recorder,keyProvider:{"sk-synthetic-only"},microphonePermission:{true},frontApp:{("Synthetic app","test.synthetic")})
         ready.preferences.autoPaste=false;ready.preferences.tone = .verbatim
         check("fake recorder never opens the live transcriber",ready.preferences.streaming && !ready.usesLiveTranscriber)
         // sin `recorder` es la grabadora real, como en la app; no se llama a start, así que no se abre el micro
-        let realRecorder=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("real-recorder")),client:api,keyProvider:{"sk-synthetic-only"},microphonePermission:{false},frontApp:{("Synthetic app","test.synthetic")})
+        let realRecorder=VoiceController(storage:testStorage(root.appendingPathComponent("real-recorder")),client:api,keyProvider:{"sk-synthetic-only"},microphonePermission:{false},frontApp:{("Synthetic app","test.synthetic")})
         check("real recorder keeps the live transcriber",realRecorder.usesLiveTranscriber)
         MockHTTP.configure{_ in .init(body:json(["text":"Synthetic microphone transcript."]))}
         ready.start();await wait{ready.phase == .listening};ready.stop();await wait{ready.phase == .draft};check("Fn pipeline recording→API→draft→history",ready.draft=="Synthetic microphone transcript." && ready.history.count==1 && recorder.finishes==1)
-        check("text history persists",VoiceStorage(folder:root.appendingPathComponent("ready")).loadHistory().first?.text==ready.draft)
+        check("text history persists",testStorage(root.appendingPathComponent("ready")).loadHistory().first?.text==ready.draft)
         ready.discardDraft();MockHTTP.configure{_ in .init(body:json(["text":"MUST NEVER REAPPEAR"]),delay:0.08)}
         ready.start();await wait{ready.phase == .listening};ready.stop();ready.cancel();try? await Task.sleep(nanoseconds:120_000_000)
         check("Escape discards in-flight response",ready.phase == .idle && ready.draft.isEmpty && ready.history.count==1)
@@ -187,7 +190,7 @@ struct VoiceChecks {
         ready.retry();await wait{ready.phase == .draft};check("summary retry preserves its operation",ready.draft=="Summary, synthetic only." && ready.history.first?.kind=="summary")
         let capturedTarget=TextTarget(pid:424242,app:"Synthetic target",bundle:"test.synthetic.chat",field:AXUIElementCreateApplication(424242),window:nil,selection:CFRange(location:0,length:0),selectedText:nil)
         var finishDelivery:((Result<Void,Error>)->Void)?,mayDeliver:(()->Bool)?
-        let deliveryVoice=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("delivery")),client:api,recorder:FakeRecorder(),keyProvider:{"sk-synthetic-only"},microphonePermission:{true},captureTarget:{_ in capturedTarget},deliverText:{_,_,_,_,_,allow,done in mayDeliver=allow;finishDelivery=done},frontApp:{("Synthetic app","test.synthetic")})
+        let deliveryVoice=VoiceController(storage:testStorage(root.appendingPathComponent("delivery")),client:api,recorder:FakeRecorder(),keyProvider:{"sk-synthetic-only"},microphonePermission:{true},captureTarget:{_ in capturedTarget},deliverText:{_,_,_,_,_,allow,done in mayDeliver=allow;finishDelivery=done},frontApp:{("Synthetic app","test.synthetic")})
         deliveryVoice.preferences.tone = .verbatim;deliveryVoice.preferences.autoPaste=true
         MockHTTP.configure{_ in .init(body:json(["text":"Original draft"]))}
         deliveryVoice.start();await wait{deliveryVoice.phase == .listening};deliveryVoice.stop();await wait{deliveryVoice.phase == .inserting}
@@ -199,31 +202,31 @@ struct VoiceChecks {
         finishDelivery?(.success(()));check("old insertion callback cannot revive cancelled draft",deliveryVoice.phase == .idle && deliveryVoice.draft.isEmpty)
         deliveryVoice.draft="Edited while finishing"
         deliveryVoice.shutdown()
-        let recovered=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("delivery")),client:api,recorder:FakeRecorder(),keyProvider:{""},microphonePermission:{false},frontApp:{("Synthetic app","test.synthetic")})
+        let recovered=VoiceController(storage:testStorage(root.appendingPathComponent("delivery")),client:api,recorder:FakeRecorder(),keyProvider:{""},microphonePermission:{false},frontApp:{("Synthetic app","test.synthetic")})
         check("draft survives shutdown and reopening without auto-insertion",recovered.phase == .draft && recovered.draft=="Edited while finishing" && !recovered.active)
         var keyWrites=0
-        let credentialVoice=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("credentials")),client:api,recorder:FakeRecorder(),keyProvider:{"sk-synthetic-only"},microphonePermission:{true},saveCredential:{_ in keyWrites+=1;throw VoiceServiceError(message:"Synthetic Keychain failure")},removeCredential:{keyWrites+=1;throw VoiceServiceError(message:"Synthetic Keychain failure")},frontApp:{("Synthetic app","test.synthetic")})
+        let credentialVoice=VoiceController(storage:testStorage(root.appendingPathComponent("credentials")),client:api,recorder:FakeRecorder(),keyProvider:{"sk-synthetic-only"},microphonePermission:{true},saveCredential:{_ in keyWrites+=1;throw VoiceServiceError(message:"Synthetic Keychain failure")},removeCredential:{keyWrites+=1;throw VoiceServiceError(message:"Synthetic Keychain failure")},frontApp:{("Synthetic app","test.synthetic")})
         credentialVoice.saveKey("synthetic");check("idle credential failure does not change operation phase",credentialVoice.phase == .idle)
         credentialVoice.preferences.autoPaste=false;credentialVoice.preferences.tone = .verbatim;credentialVoice.start();await wait{credentialVoice.phase == .listening};let priorWrites=keyWrites
         credentialVoice.saveKey("other");credentialVoice.removeKey();check("key mutations are rejected during recording without losing active state",credentialVoice.phase == .listening && keyWrites==priorWrites)
         credentialVoice.cancel()
         ready.discardDraft();MockHTTP.configure{r in r.url!.path.contains("transcriptions") ? .init(body:json(["text":"Recover this transcript"])):.init(body:response("Too late"),delay:0.1)}
         ready.importFile(audioFile);await wait{ready.phase == .cleaning};ready.shutdown()
-        let recoveredProcessing=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("ready")),client:api,recorder:FakeRecorder(),keyProvider:{""},microphonePermission:{false},frontApp:{("Synthetic app","test.synthetic")})
+        let recoveredProcessing=VoiceController(storage:testStorage(root.appendingPathComponent("ready")),client:api,recorder:FakeRecorder(),keyProvider:{""},microphonePermission:{false},frontApp:{("Synthetic app","test.synthetic")})
         check("shutdown during cleanup preserves the original transcript",recoveredProcessing.draft=="Recover this transcript" && recoveredProcessing.phase == .draft)
         try? await Task.sleep(nanoseconds:150_000_000);check("cancelled cleanup cannot overwrite recovered transcript",recoveredProcessing.draft=="Recover this transcript")
         let oldSettings=try? JSONDecoder().decode(VoicePreferences.self,from:Data(#"{"engine":"apple","autoEnter":false,"tone":"formal"}"#.utf8))
         check("older settings files keep their values and get new defaults",oldSettings?.engine == .apple && oldSettings?.autoEnter == false && oldSettings?.tone == .formal && oldSettings?.promptInAIApps == true)
         check("voice sends with Enter by default (Diego, 06/11), terminals stay guarded",VoicePreferences().autoEnter && VoicePreferences().guardTerminal)
         var localPermissionRequests=0
-        let localOverride=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("tone-local")),client:api,recorder:FakeRecorder(),keyProvider:{""},microphonePermission:{localPermissionRequests+=1;return false},frontApp:{("Synthetic", "test.synthetic")})
+        let localOverride=VoiceController(storage:testStorage(root.appendingPathComponent("tone-local")),client:api,recorder:FakeRecorder(),keyProvider:{""},microphonePermission:{localPermissionRequests+=1;return false},frontApp:{("Synthetic", "test.synthetic")})
         localOverride.preferences.engine = .apple;localOverride.preferences.autoPaste=false;localOverride.preferences.tone = .clean;localOverride.preferences.appTones["test.synthetic"] = .verbatim
         localOverride.start();await wait{localOverride.phase == .failed};check("per-app verbatim override does not require OpenAI key",localPermissionRequests==1)
         var appleAsks=0
-        let appleDefault=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("apple-default")),client:api,recorder:FakeRecorder(),keyProvider:{""},microphonePermission:{appleAsks+=1;return false},frontApp:{("Synthetic", "test.synthetic")})
+        let appleDefault=VoiceController(storage:testStorage(root.appendingPathComponent("apple-default")),client:api,recorder:FakeRecorder(),keyProvider:{""},microphonePermission:{appleAsks+=1;return false},frontApp:{("Synthetic", "test.synthetic")})
         appleDefault.preferences.engine = .apple;appleDefault.preferences.autoPaste=false;appleDefault.preferences.tone = .clean
         appleDefault.start();await wait{appleDefault.phase == .failed};check("Apple works without an OpenAI key on default settings",appleAsks==1)
-        let cloudOverride=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("tone-cloud")),client:api,recorder:FakeRecorder(),keyProvider:{""},microphonePermission:{localPermissionRequests+=1;return false},frontApp:{("Synthetic", "test.synthetic")})
+        let cloudOverride=VoiceController(storage:testStorage(root.appendingPathComponent("tone-cloud")),client:api,recorder:FakeRecorder(),keyProvider:{""},microphonePermission:{localPermissionRequests+=1;return false},frontApp:{("Synthetic", "test.synthetic")})
         cloudOverride.preferences.engine = .apple;cloudOverride.preferences.autoPaste=false;cloudOverride.preferences.tone = .verbatim;cloudOverride.preferences.appTones["test.synthetic"] = .clean
         cloudOverride.start();check("per-app cleanup requires key before recording",cloudOverride.phase == .failed && localPermissionRequests==1)
         check("restored draft offers copy, not insertion into stale target",!recovered.canInsertOriginal)
@@ -239,7 +242,7 @@ struct VoiceChecks {
             var currentKey="sk-synthetic-old",deliveries=0
             let briefFolder=root.appendingPathComponent("saved-brief")
             // el aviso del fallo dura 20 ms: así se ve la vuelta a reposo sin esperar 6 s
-            let brief=VoiceController(storage:VoiceStorage(folder:briefFolder),client:api,recorder:FakeRecorder(),keyProvider:{currentKey},microphonePermission:{true},captureTarget:{_ in capturedTarget},deliverText:{_,_,_,_,_,_,done in deliveries+=1;done(.success(()))},frontApp:{("Synthetic app","test.synthetic")},failureReset:0.02)
+            let brief=VoiceController(storage:testStorage(briefFolder),client:api,recorder:FakeRecorder(),keyProvider:{currentKey},microphonePermission:{true},captureTarget:{_ in capturedTarget},deliverText:{_,_,_,_,_,_,done in deliveries+=1;done(.success(()))},frontApp:{("Synthetic app","test.synthetic")},failureReset:0.02)
             brief.preferences.autoPaste=true;brief.preferences.tone = .verbatim
             MockHTTP.configure{_ in .init(status:500,body:json(["error":"down"]))}
             brief.start();await wait{brief.phase == .listening};brief.stop();await wait{brief.phase == .idle}
@@ -269,7 +272,7 @@ struct VoiceChecks {
 
             // con el plazo de siempre (6 s): todo esto pasa mientras el aviso del fallo sigue a la vista
             var steadyDeliveries=0,workspaceOpens=0
-            let steady=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("saved-steady")),client:api,recorder:FakeRecorder(),keyProvider:{"sk-synthetic-only"},microphonePermission:{true},captureTarget:{_ in capturedTarget},deliverText:{_,_,_,_,_,_,done in steadyDeliveries+=1;done(.success(()))},frontApp:{("Synthetic app","test.synthetic")})
+            let steady=VoiceController(storage:testStorage(root.appendingPathComponent("saved-steady")),client:api,recorder:FakeRecorder(),keyProvider:{"sk-synthetic-only"},microphonePermission:{true},captureTarget:{_ in capturedTarget},deliverText:{_,_,_,_,_,_,done in steadyDeliveries+=1;done(.success(()))},frontApp:{("Synthetic app","test.synthetic")})
             steady.showWorkspace={workspaceOpens+=1}
             steady.preferences.autoPaste=true;steady.preferences.tone = .verbatim
             MockHTTP.configure{_ in .init(status:500,body:json(["error":"down"]))}
@@ -309,7 +312,7 @@ struct VoiceChecks {
             steady.retry();await wait{steady.phase == .draft}
             check("retrying a file keeps its name and origin",steady.draft=="Recovered file." && steady.history.first?.source=="fixture.wav" && !steady.hasSavedRecording && steadyDeliveries==1)
             // falla la limpieza de un archivo y se usa el literal: la tecla de hablar tiene que seguir grabando
-            let literal=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("literal")),client:api,recorder:FakeRecorder(),keyProvider:{"sk-synthetic-only"},microphonePermission:{true},frontApp:{("Synthetic app","test.synthetic")})
+            let literal=VoiceController(storage:testStorage(root.appendingPathComponent("literal")),client:api,recorder:FakeRecorder(),keyProvider:{"sk-synthetic-only"},microphonePermission:{true},frontApp:{("Synthetic app","test.synthetic")})
             literal.preferences.autoPaste=false;literal.preferences.tone = .clean
             MockHTTP.configure{r in r.url!.path.contains("transcriptions") ? .init(body:json(["text":"Literal file transcript"])):.init(status:429,body:json(["error":"quota"]))}
             literal.importFile(audioFile);await wait{literal.phase == .failed}

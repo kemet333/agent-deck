@@ -82,14 +82,16 @@ struct VoiceRecord: Codable, Identifiable {
 }
 struct VoiceStorage {
     let folder: URL
-    init(folder: URL) { self.folder = folder }
+    /// La protección de macOS con la que se guardan los archivos. La app usa la de por defecto; las pruebas pasan otra.
+    let protection: Data.WritingOptions
+    init(folder: URL, protection: Data.WritingOptions = .completeFileProtectionUnlessOpen) { self.folder = folder; self.protection = protection }
     func loadPreferences() -> VoicePreferences { (try? JSONDecoder().decode(VoicePreferences.self, from: Data(contentsOf: folder.appendingPathComponent("voice-settings.json")))) ?? VoicePreferences() }
     func loadDraft()->VoiceDraft?{try? JSONDecoder().decode(VoiceDraft.self,from:Data(contentsOf:folder.appendingPathComponent("voice-draft.json")))}
     func loadHistory() -> [VoiceRecord] { Array(((try? JSONDecoder().decode([VoiceRecord].self, from: Data(contentsOf: folder.appendingPathComponent("voice-history.json")))) ?? []).prefix(100)) }
     func save<T: Encodable>(_ value: T, name: String) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let file = folder.appendingPathComponent(name), data = try JSONEncoder().encode(value)
-        try data.write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
+        try data.write(to: file, options: [.atomic, protection])
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
 }
