@@ -138,8 +138,7 @@ export class Dictation {
         this.hooks.note(T.s("The window you dictated into is gone: the text is copied, paste it with Ctrl+V.", 'La ventana donde dictabas ya no está: el texto está copiado, pégalo con Ctrl+V.'), 6)
       }
     } catch (e) {
-      const why = this.why(e, saved)
-      this.hooks.note(lost ? `${T.s('The microphone disconnected.', 'El micrófono se ha desconectado.')} ${why}` : why, saved ? 8 : 5)
+      this.hooks.note(this.why(e, saved, lost), saved ? 8 : 5)
     } finally {
       this.phase = 'idle'; this.target = null; this.heard = null; this.hooks.state('idle')
     }
@@ -178,10 +177,16 @@ export class Dictation {
     return { text, enter: cmd.enter ?? p.autoEnter }
   }
 
-  /** El motivo del fallo y, si la grabación está guardada, dónde se reintenta. Corto: la barra recorta lo largo. */
-  private why(e: unknown, saved: boolean): string {
-    const reason = e instanceof VoiceError ? e.message : T.s('Dictation failed.', 'El dictado ha fallado.')
-    return saved ? `${reason} ${T.s('Recording saved: retry in Settings → Voice.', 'Grabación guardada: reinténtala en Ajustes → Voz.')}` : reason
+  /**
+   * El aviso de un fallo: si la grabación está guardada, primero eso y dónde se reintenta (la barra recorta lo largo);
+   * después, si pasó, que se desconectó el micrófono, y el motivo.
+   */
+  private why(e: unknown, saved: boolean, lost = false): string {
+    return [
+      saved ? T.s('Recording saved: retry in Settings → Voice.', 'Grabación guardada: reinténtala en Ajustes → Voz.') : '',
+      lost ? T.s('The microphone disconnected.', 'El micrófono se ha desconectado.') : '',
+      e instanceof VoiceError ? e.message : T.s('Dictation failed.', 'El dictado ha fallado.'),
+    ].filter(Boolean).join(' ')
   }
 
   /** La barra no pudo grabar (micrófono sin permiso o sin micrófono). */

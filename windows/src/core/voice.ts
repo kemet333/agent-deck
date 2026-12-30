@@ -78,12 +78,10 @@ export async function transcribe(audio: Uint8Array, mime: string, key: string, p
   if (p.keywords.length) form.append('prompt', p.keywords.slice(0, 50).join(', '))
   form.append('file', new Blob([audio as BlobPart], { type: mime || 'audio/webm' }), `recording.${ext}`)
   const j = await perform(f, 'https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${key.trim()}` }, body: form })
-  const text = typeof j?.text === 'string' ? j.text.trim() : ''
-  if (!text || text.length > 100_000) {
-    // sin el campo «text» (un portal de wifi, una respuesta cortada) no es OpenAI diciendo que no hay voz
-    const Kind = typeof j?.text === 'string' && !text ? NoTextError : VoiceError
-    throw new Kind(T.s('No speech was recognised. Nothing was inserted.', 'No se ha reconocido voz. No se ha escrito nada.'))
-  }
+  const text = typeof j?.text === 'string' ? j.text.trim() : null
+  // sin el campo «text» (un portal de wifi, una respuesta cortada) no es OpenAI diciendo que no hay voz
+  if (text === null || text.length > 100_000) throw new VoiceError(T.s("The reply wasn't valid. If your wifi asks you to sign in, do that first.", 'La respuesta no es válida. Si tu wifi pide iniciar sesión, hazlo primero.'))
+  if (!text) throw new NoTextError(T.s('No speech was recognised. Nothing was inserted.', 'No se ha reconocido voz. No se ha escrito nada.'))
   return text
 }
 

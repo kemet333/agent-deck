@@ -1,5 +1,6 @@
 import { globalShortcut } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { setLanguage } from '../src/core/i18n'
 import { NoTextError, VoiceError, transcribe, transform } from '../src/core/voice'
 import { Dictation } from '../src/main/dictation'
 import { sendText } from '../src/main/sender'
@@ -74,7 +75,7 @@ describe('dictado', () => {
     await t.d.deliver(speech(), 'audio/webm', -20)
     expect(t.hooks.copy).not.toHaveBeenCalled()
     expect(sendText).not.toHaveBeenCalled()
-    expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('The microphone disconnected. No connection with OpenAI. Recording saved: retry in Settings → Voice.', 8)
+    expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('Recording saved: retry in Settings → Voice. The microphone disconnected. No connection with OpenAI.', 8)
     expect(t.d.hasRecording).toBe(true)
     expect(states(t)).toEqual(['listening', 'working', 'idle'])
   })
@@ -187,7 +188,7 @@ describe('lo último dictado', () => {
 describe('reintentar la grabación', () => {
   const offline = () => new VoiceError('No connection with OpenAI.')
   const nothing = () => new NoTextError('No speech was recognised. Nothing was inserted.')
-  const failedNote = 'No connection with OpenAI. Recording saved: retry in Settings → Voice.'
+  const failedNote = 'Recording saved: retry in Settings → Voice. No connection with OpenAI.'
 
   async function dictate(t: ReturnType<typeof setup>, audio = speech(), peakDb = -20) {
     t.d.start(); t.d.stop()
@@ -223,7 +224,7 @@ describe('reintentar la grabación', () => {
     t.hooks.note.mockClear()
     vi.mocked(transcribe).mockRejectedValueOnce(new VoiceError('OpenAI rejected the key.'))
     await t.d.retry()
-    expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('OpenAI rejected the key. Recording saved: retry in Settings → Voice.', 8)
+    expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('Recording saved: retry in Settings → Voice. OpenAI rejected the key.', 8)
     expect(t.hooks.copy).not.toHaveBeenCalled()
     expect(t.d.hasRecording).toBe(true)
     expect(t.d.active).toBe(false)
@@ -325,5 +326,25 @@ describe('reintentar la grabación', () => {
     const portal = await ask('<html></html>')
     expect(portal).toBeInstanceOf(real.VoiceError)
     expect(portal).not.toBeInstanceOf(real.NoTextError)
+    const invalid = "The reply wasn't valid. If your wifi asks you to sign in, do that first."
+    expect(portal.message).toBe(invalid)
+    const long = await ask(JSON.stringify({ text: 'a'.repeat(100_001) }))
+    expect(long).not.toBeInstanceOf(real.NoTextError)
+    expect(long.message).toBe(invalid)
+  })
+
+  it('en español, al dictar y al reintentar: primero que la grabación está guardada', async () => {
+    const t = setup()
+    setLanguage('es')
+    try {
+      vi.mocked(transcribe).mockRejectedValueOnce(new VoiceError('Sin conexión con OpenAI.'))
+      t.d.start()
+      await t.d.deliver(speech(), 'audio/webm', -20)
+      expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('Grabación guardada: reinténtala en Ajustes → Voz. El micrófono se ha desconectado. Sin conexión con OpenAI.', 8)
+      t.hooks.note.mockClear()
+      vi.mocked(transcribe).mockRejectedValueOnce(new VoiceError('Sin conexión con OpenAI.'))
+      await t.d.retry()
+      expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('Grabación guardada: reinténtala en Ajustes → Voz. Sin conexión con OpenAI.', 8)
+    } finally { setLanguage('en') }
   })
 })
