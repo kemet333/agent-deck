@@ -13,6 +13,8 @@ export interface AppState {
   settings: Settings
   /** Atajos que no se han podido registrar: '1'…'9', 'toggleBar', 'dictate', 'board'. */
   busyShortcuts: string[]
+  /** La tecla de mantener para hablar está escuchando. */
+  holdListening: boolean
   hasOpenAIKey: boolean
   /** Hay un dictado que copiar (el texto se queda en el proceso principal). */
   hasLastDictation: boolean

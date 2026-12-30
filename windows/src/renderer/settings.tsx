@@ -31,7 +31,7 @@ const busyText = () => T.s('Another program already uses this shortcut. Pick ano
 
 function Welcome({ s, go }: { s: AppState; go: (p: Pane) => void }) {
   const { holdKey, dictate, keyModifier } = s.settings
-  const steps = welcomeSteps({ hasOpenAIKey: s.hasOpenAIKey, holdKey, dictate, keyModifier, pro: s.license.pro })
+  const steps = welcomeSteps({ hasOpenAIKey: s.hasOpenAIKey, holdKey, dictate, keyModifier, pro: s.license.pro, holdListening: s.holdListening, dictateBusy: s.busyShortcuts.includes('dictate') })
   return <>
     <h1>{T.s('Welcome to Agent Bar', 'Bienvenido a Agent Bar')}</h1>
     <p className="lead">{T.s('A bar of keys that types what you always type to your AI, and your voice when you would rather talk.', 'Una barra de teclas que escribe lo que siempre le escribes a tu IA, y tu voz cuando prefieres hablar.')}</p>

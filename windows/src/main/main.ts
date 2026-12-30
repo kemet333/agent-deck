@@ -78,7 +78,7 @@ function state() {
   const s = store.getSettings()
   const lic = store.loadLicense()
   return {
-    version: app.getVersion(), keys, note, voiceState, busyShortcuts,
+    version: app.getVersion(), keys, note, voiceState, busyShortcuts, holdListening: holdToTalk !== null,
     update: update && { version: update.version, url: update.page, notes: update.notes }, updateStatus, updating,
     settings: s,
     hasOpenAIKey: !!store.readSecret('openai'),
