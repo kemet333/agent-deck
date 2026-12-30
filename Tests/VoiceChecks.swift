@@ -280,12 +280,21 @@ struct VoiceChecks {
             check("a new dictation starts right after the failure without opening the window",workspaceOpens==0 && steady.message.isEmpty)
             steady.stop();await wait{steady.phase == .idle}
             check("a successful new dictation keeps the saved recording",steadyDeliveries==1 && steady.hasSavedRecording && steady.canRetry)
-            steady.start();await wait{steady.phase == .listening};steady.cancel()
+            steady.start();await wait{steady.phase == .listening};steady.deleteSavedRecording()
+            check("the recording cannot be deleted during an operation",steady.phase == .listening && steady.hasSavedRecording)
+            steady.cancel()
             check("cancelling another dictation keeps the saved recording",steady.phase == .idle && steady.hasSavedRecording && steady.canRetry)
-            steady.discardDraft();check("discard deletes the saved recording",!steady.hasSavedRecording && !steady.canRetry && steady.phase == .idle)
+            steady.draft="Pending note";steady.discardDraft()
+            check("discard keeps the saved recording",steady.phase == .idle && steady.draft.isEmpty && steady.hasSavedRecording && steady.canRetry)
+            steady.draft="Keep this note";steady.deleteSavedRecording()
+            check("deleting the saved recording keeps the pending draft",steady.draft=="Keep this note" && !steady.hasSavedRecording && !steady.canRetry)
+            steady.discardDraft()
 
             MockHTTP.configure{_ in .init(status:500,body:json(["error":"down"]))}
             steady.importFile(audioFile);await wait{steady.phase == .failed};check("failed file transcription keeps the file audio",steady.hasSavedRecording && steady.canRetry)
+            MockHTTP.configure{_ in .init(body:json(["text":"   "]))}
+            steady.retry();await wait{steady.phase == .failed}
+            check("a retry without speech keeps the recording and says so",steady.hasSavedRecording && steady.message==T.s("No speech was recognised in the saved recording. If you don't need it, delete it in the Voice window.","No se ha reconocido voz en la grabación guardada. Si no la necesitas, bórrala en la ventana de Voz."))
             // otro archivo se transcribe, pero falla su limpieza: Reintentar sigue siendo el del texto y la grabación no se toca
             steady.preferences.tone = .clean
             MockHTTP.configure{r in r.url!.path.contains("transcriptions") ? .init(body:json(["text":"Second file transcript"])):.init(status:429,body:json(["error":"quota"]))}
@@ -299,7 +308,15 @@ struct VoiceChecks {
             MockHTTP.configure{r in let b=String(decoding:body(r),as:UTF8.self);precondition(b.contains("recording.wav") && b.contains("synthetic file"));return .init(body:json(["text":"Recovered file."]))}
             steady.retry();await wait{steady.phase == .draft}
             check("retrying a file keeps its name and origin",steady.draft=="Recovered file." && steady.history.first?.source=="fixture.wav" && !steady.hasSavedRecording && steadyDeliveries==1)
-            brief.shutdown();steady.shutdown()
+            // falla la limpieza de un archivo y se usa el literal: la tecla de hablar tiene que seguir grabando
+            let literal=VoiceController(storage:VoiceStorage(folder:root.appendingPathComponent("literal")),client:api,recorder:FakeRecorder(),keyProvider:{"sk-synthetic-only"},microphonePermission:{true},frontApp:{("Synthetic app","test.synthetic")})
+            literal.preferences.autoPaste=false;literal.preferences.tone = .clean
+            MockHTTP.configure{r in r.url!.path.contains("transcriptions") ? .init(body:json(["text":"Literal file transcript"])):.init(status:429,body:json(["error":"quota"]))}
+            literal.importFile(audioFile);await wait{literal.phase == .failed}
+            literal.useOriginal();literal.start();await wait{literal.phase == .listening}
+            check("the talk key records after using the original of a failed cleanup",literal.draft.isEmpty && literal.history.contains{$0.text=="Literal file transcript"})
+            literal.cancel()
+            brief.shutdown();steady.shutdown();literal.shutdown()
         }
         // órdenes dichas al final
         let c1=SpokenCommands.parse("Revisa el login, y envíalo.");check("spoken «y envíalo» sends and is removed",c1.text=="Revisa el login" && c1.send==true)

@@ -46,14 +46,14 @@ struct VoiceWorkspaceView: View {
                 if voice.active{ProgressView().controlSize(.small)}
                 TextEditor(text:$voice.draft).font(.system(size:14)).frame(minHeight:170).scrollContentBackground(.hidden).padding(8).background(Color.black.opacity(0.2),in:RoundedRectangle(cornerRadius:8)).disabled(voice.active)
                 Text(voice.canInsertOriginal ? T.s("Return to the original field, then press the arrow on the floating bar. This window does not paste into a background app.","Vuelve al campo original y pulsa la flecha de la barra flotante. Esta ventana no pega en una app en segundo plano."):T.s("For recovered or imported text, use Copy and paste it where you choose. No original field is retained after restarting.","Para textos recuperados o importados, usa Copiar y pégalos donde elijas. Tras reiniciar no se conserva el campo original.")).font(.system(size:10)).foregroundStyle(Palette.mute)
-                if voice.hasSavedRecording{Text(T.s("A recording that could not be transcribed is saved until you quit. Retry turns it into a draft here; Discard deletes it.","Hay una grabación sin transcribir, guardada hasta que cierres la app. Reintentar la convierte aquí en un borrador; Descartar la borra.")).font(.system(size:11)).foregroundStyle(Palette.text)}
+                if voice.hasSavedRecording{HStack(spacing:8){Text(T.s("A recording that could not be transcribed is saved until you quit. Retry turns it into a draft here.","Hay una grabación sin transcribir, guardada hasta que cierres la app. Reintentar la convierte aquí en un borrador.")).font(.system(size:11)).foregroundStyle(Palette.text);Spacer();Button(T.s("Delete recording","Borrar grabación")){voice.deleteSavedRecording()}.disabled(voice.active || reviewMode).controlSize(.small)}}
                 HStack{
                     Button(T.s("Copy","Copiar")){voice.copyDraft()}.disabled(reviewMode || voice.draft.isEmpty)
                     Button(T.s("Return to the bar","Volver a la barra")){voice.showDeck?()}.disabled(reviewMode || voice.draft.isEmpty||voice.active)
                     if !voice.raw.isEmpty{Button(T.s("Use original","Usar literal")){voice.useOriginal()}.disabled(voice.active)}
                     Spacer()
                     if voice.canRetry{Button(T.s("Retry","Reintentar")){voice.retry()}.disabled(reviewMode)}
-                    Button(T.s("Discard","Descartar")){voice.discardDraft()}.disabled(voice.draft.isEmpty && !voice.active && voice.phase != .failed && !voice.hasSavedRecording)
+                    Button(T.s("Discard","Descartar")){voice.discardDraft()}.disabled(voice.draft.isEmpty && !voice.active && voice.phase != .failed)
                 }.controlSize(.small)
             }
             Text(T.s("OpenAI mode sends the audio and, for text cleanup, the transcript directly to OpenAI using your API key. History is stored on this Mac. Apple + Verbatim uses the existing local speech option; availability depends on macOS.","El modo OpenAI envía el audio y, para limpiar el texto, su transcripción directamente a OpenAI con tu clave de la API. El historial se guarda en este Mac. Apple + Literal usa la opción de voz local existente; su disponibilidad depende de macOS.")).font(.system(size:10)).foregroundStyle(Palette.faint)

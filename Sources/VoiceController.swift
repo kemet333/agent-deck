@@ -365,7 +365,7 @@ final class VoiceController: ObservableObject {
         }
         if tail > 0 { DispatchQueue.main.asyncAfter(deadline:.now()+tail, execute:finish) } else { finish() }
     }
-    /// No toca la grabación guardada de un fallo: esa solo la borran «Descartar», un reintento correcto o cerrar la app.
+    /// No toca la grabación guardada de un fallo: esa solo la borran «Borrar grabación», un reintento correcto o cerrar la app.
     func cancel() {
         prewarmed=false;live.cancel();retryingSaved=false
         sessionID=nil;operation?.cancel();operation=nil;recorder.cancel();apple?.cancel();apple=nil;audio=nil;raw="";draft="";partial="";level=0;target=nil;phase = .idle;message="";recordedID=nil
@@ -383,10 +383,14 @@ final class VoiceController: ObservableObject {
     private func transcriptionFailed(_ error:Error,recording:Data) {
         guard purpose != .command else{fail(error.localizedDescription);return}
         audio=nil
+        let noSpeech = (error as? VoiceServiceError)?.noSpeech == true
         // si ya era la guardada, sigue en su hueco
         if !retryingSaved {
-            if (error as? VoiceServiceError)?.noSpeech == true { fail(error.localizedDescription);return }
+            if noSpeech { fail(error.localizedDescription);return }
             saved=SavedRecording(audio:recording,filename:filename,source:source)
+        } else if noSpeech {
+            // reintentar otra vez no serviría: no se invita a hacerlo
+            fail(T.s("No speech was recognised in the saved recording. If you don't need it, delete it in the Voice window.","No se ha reconocido voz en la grabación guardada. Si no la necesitas, bórrala en la ventana de Voz."));return
         }
         fail(error.localizedDescription,recordingSaved:true)
     }
@@ -401,7 +405,8 @@ final class VoiceController: ObservableObject {
             guard !text.isEmpty else { cancel();fail(T.s("Nothing to send.","No hay nada que enviar."));return }
             if routeToAgent?(text) == true { log("orden: a un agente");cancel();return }
         }
-        raw=text;partial="";draft=purpose == .command ? target?.selectedText ?? "":text
+        // con el texto ya transcrito el audio sobra: la limpieza se reintenta desde `raw` y la tecla de hablar queda libre
+        raw=text;audio=nil;partial="";draft=purpose == .command ? target?.selectedText ?? "":text
         var tone=snapshot.tone(for:capturedBundle)
         if spokenRewrite != nil && tone == .verbatim { tone = .clean }
         // Voz → prompt: en un chat de IA, lo que pasa de 12 palabras se ordena como un prompt (salvo un tono propio para esa app)
@@ -490,7 +495,8 @@ final class VoiceController: ObservableObject {
         audio=recording.audio;filename=recording.filename;source=recording.source;capturedBundle=nil;purpose = .file;target=nil;loose=false;raw="";partial="";message="";snapshot=preferences
         let id=UUID();sessionID=id;recordedID=nil;retryingSaved=true;transcribe(id:id)
     }
-    func discardDraft(){saved=nil;cancel()}
+    func discardDraft(){cancel()}
+    func deleteSavedRecording(){guard !active else{return};saved=nil}
     func shutdown(){saved=nil;retryingSaved=false;sessionID=nil;operation?.cancel();operation=nil;recorder.cancel();apple?.cancel();apple=nil;audio=nil;level=0;target=nil;persistDraft()}
     func pasteLast(){guard let record=history.first else{message=T.s("No previous transcript.","No hay transcripción anterior.");return};Sender.send(record.text,enter:false){[weak self] result in if case .failure(let e)=result{self?.message=e.localizedDescription}}}
     func importFile(_ url:URL){
