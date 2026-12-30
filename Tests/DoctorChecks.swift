@@ -47,6 +47,37 @@ struct DoctorChecks {
         v.speech = .denied
         check(Doctor.checks(v).first { $0.id == "voice" }?.actions.first?.fix == .speech, "Apple bloqueado → abrir ajustes")
 
+        // tutorial: el botón del micrófono según los permisos (micro, voz, lo que sale si la voz hace falta y si no)
+        let steps: [(Doctor.Perm, Doctor.Perm, Doctor.VoiceStep, Doctor.VoiceStep)] = [
+            (.granted, .granted, .ready, .ready),
+            (.granted, .notAsked, .ask, .ready),
+            (.granted, .denied, .openSpeech, .ready),
+            (.notAsked, .granted, .ask, .ask),
+            (.notAsked, .notAsked, .ask, .ask),
+            (.notAsked, .denied, .openSpeech, .ask),
+            (.denied, .granted, .openMicrophone, .openMicrophone),
+            (.denied, .notAsked, .openMicrophone, .openMicrophone),
+            (.denied, .denied, .openMicrophone, .openMicrophone),
+        ]
+        for (mic, speech, needed, notNeeded) in steps {
+            let with = Doctor.voiceStep(mic: mic, speech: speech, needsSpeech: true)
+            check(with == needed, "tutorial, voz necesaria, micro \(mic) y voz \(speech): \(with)")
+            let without = Doctor.voiceStep(mic: mic, speech: speech, needsSpeech: false)
+            check(without == notNeeded, "tutorial, voz no necesaria, micro \(mic) y voz \(speech): \(without)")
+        }
+        check(Doctor.needsSpeech(appleEngine: true, keyConfigured: true), "motor de Apple: hace falta el reconocimiento de voz")
+        check(Doctor.needsSpeech(appleEngine: true, keyConfigured: false), "motor de Apple sin clave: hace falta")
+        check(Doctor.needsSpeech(appleEngine: false, keyConfigured: false), "motor OpenAI sin clave: hace falta")
+        check(Doctor.voiceStep(mic: .granted, speech: .denied, needsSpeech: Doctor.needsSpeech(appleEngine: false, keyConfigured: true)) == .ready, "motor OpenAI con clave: el reconocimiento denegado no bloquea")
+        check(Doctor.blockedText(.ready) == nil && Doctor.blockedText(.ask) == nil, "sin bloqueo, el texto de siempre")
+        for step in [Doctor.VoiceStep.openMicrophone, .openSpeech] {
+            let text = Doctor.blockedText(step)
+            check(text != nil, "bloqueado tiene texto: \(step)")
+            for t in [text?.en ?? "", text?.es ?? ""] {
+                check(!t.isEmpty && t.count <= 60, "texto de bloqueo de 60 caracteres como mucho: \(t.count) «\(t)»")
+            }
+        }
+
         // Fn
         var f = i; f.fnReady = false
         check(Doctor.checks(f).first { $0.id == "fn" }?.level == .fail, "Fn sin tap: fallo")

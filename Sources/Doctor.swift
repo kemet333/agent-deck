@@ -147,6 +147,27 @@ enum Doctor {
         c.enumerated().filter { $0.element.level >= .warn }.sorted { ($0.element.level, -$0.offset) > ($1.element.level, -$1.offset) }.map(\.element)
     }
 
+    // MARK: permisos para hablar (tutorial)
+
+    /// Lo que toca hacer en la fila del micrófono. macOS solo pregunta una vez: lo denegado se activa en Ajustes.
+    enum VoiceStep: Equatable { case ready, ask, openMicrophone, openSpeech }
+    /// Sin clave de OpenAI o con el motor de Apple se dicta con Apple, que además pide Reconocimiento de voz.
+    static func needsSpeech(appleEngine: Bool, keyConfigured: Bool) -> Bool { appleEngine || !keyConfigured }
+    static func voiceStep(mic: Perm, speech: Perm, needsSpeech: Bool) -> VoiceStep {
+        if mic == .denied { return .openMicrophone }
+        if needsSpeech && speech == .denied { return .openSpeech }
+        if mic == .notAsked || (needsSpeech && speech == .notAsked) { return .ask }
+        return .ready
+    }
+    /// El texto de los estados bloqueados, en los dos idiomas. Como mucho 60 caracteres: la primera página no se desplaza.
+    static func blockedText(_ s: VoiceStep) -> (en: String, es: String)? {
+        switch s {
+        case .openMicrophone: return ("Blocked: turn on Agent Bar in Microphone, then come back.", "Bloqueado: activa Agent Bar en Micrófono y vuelve aquí.")
+        case .openSpeech: return ("Blocked: turn on Agent Bar in Speech Recognition.", "Bloqueado: activa Agent Bar en Reconocimiento de voz.")
+        case .ready, .ask: return nil
+        }
+    }
+
     // MARK: voice.log
 
     struct Failure: Equatable { let date: Date; let reason: String }

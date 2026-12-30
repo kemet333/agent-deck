@@ -21,8 +21,8 @@ struct OnboardingView: View {
     /// Solo para las capturas de prueba: sin desplazamiento (el renderizador de imágenes no lo pinta).
     var snapshot = false
     @State private var axOK = Sender.accessibilityGranted(prompt: false)
-    @State private var micOK = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-    @State private var speechOK = SFSpeechRecognizer.authorizationStatus() == .authorized
+    @State private var mic = Doctor.Perm(AVCaptureDevice.authorizationStatus(for: .audio))
+    @State private var speech = Doctor.Perm(SFSpeechRecognizer.authorizationStatus())
     @State private var claudeOK = ClaudeHooks.installed
     /// Licencia de fundador vigente (solo lectura; se mira al abrir y cada segundo).
     @State private var founderOK = false
@@ -60,8 +60,8 @@ struct OnboardingView: View {
         }
         .onReceive(tick) { _ in
             axOK = Sender.accessibilityGranted(prompt: false)
-            micOK = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-            speechOK = SFSpeechRecognizer.authorizationStatus() == .authorized
+            mic = Doctor.Perm(AVCaptureDevice.authorizationStatus(for: .audio))
+            speech = Doctor.Perm(SFSpeechRecognizer.authorizationStatus())
             claudeOK = ClaudeHooks.installed
             founderOK = License.shared.isPro && License.shared.founderUntil != nil
         }
@@ -94,7 +94,7 @@ struct OnboardingView: View {
                     _ = Sender.accessibilityGranted(prompt: true)
                     if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
                 }
-                permissionRow(micOK, T.s("2 · Let it hear you", "2 · Déjale oírte"), T.s("The microphone, for fn. You can skip it.", "El micrófono, para fn. Puedes saltártelo."), T.s("Allow", "Permitir")) { voice.allowApple() }
+                voiceRow(T.s("2 · Let it hear you", "2 · Déjale oírte"), T.s("The microphone, for fn. You can skip it.", "El micrófono, para fn. Puedes saltártelo."))
                 permissionRow(store.lastSent != sentAtStart, T.s("3 · Try it", "3 · Pruébalo"), T.s("Click in any chat, hold fn and say «hello», or tap a key on the bar.", "Haz clic en cualquier chat, mantén fn y di «hola», o toca una tecla de la barra."), "") {}
                 permissionRow(claudeOK, T.s("4 · Claude Code (optional)", "4 · Claude Code (opcional)"), T.s("An alert when it's done, and its permissions from the bar.", "Un aviso cuando termina y sus permisos desde la barra."), T.s("Connect…", "Conectar…"), connectClaude)
                 if let openPro {
@@ -133,8 +133,7 @@ struct OnboardingView: View {
                 _ = Sender.accessibilityGranted(prompt: true)
                 if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
             }
-            permissionRow(micOK && speechOK, T.s("Microphone and speech", "Micrófono y voz"), T.s("For talking with fn. Optional.", "Para hablar con fn. Opcional."),
-                          T.s("Allow", "Permitir")) { voice.allowApple() }
+            voiceRow(T.s("Microphone and speech", "Micrófono y voz"), T.s("For talking with fn. Optional.", "Para hablar con fn. Opcional."))
             Text(T.s("If Agent Bar doesn't appear in the Accessibility list, make sure it's in your Applications folder, then turn it on there. The ✓ turns green by itself.",
                      "Si Agent Bar no sale en la lista de Accesibilidad, comprueba que está en la carpeta Aplicaciones y actívala allí. El ✓ se pone verde solo."))
                 .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
@@ -253,7 +252,23 @@ struct OnboardingView: View {
         }
     }
 
-    private func permissionRow(_ ok: Bool, _ name: String, _ why: String, _ action: String, _ run: @escaping () -> Void) -> some View {
+    /// La fila de la voz (páginas 0 y 1). Si macOS ya no va a preguntar, dice qué activar y abre esos ajustes.
+    private func voiceRow(_ name: String, _ why: String) -> some View {
+        let state = Doctor.voiceStep(mic: mic, speech: speech,
+                                     needsSpeech: Doctor.needsSpeech(appleEngine: voice.preferences.engine == .apple, keyConfigured: voice.keyConfigured))
+        let blocked = Doctor.blockedText(state)
+        return permissionRow(state == .ready, name, blocked.map { T.s($0.en, $0.es) } ?? why,
+                             blocked == nil ? T.s("Allow", "Permitir") : T.s("Open settings", "Abrir ajustes")) {
+            switch state {
+            case .ask: voice.allowApple()
+            case .openMicrophone: DoctorLive.openPrivacy("Privacy_Microphone")
+            case .openSpeech: DoctorLive.openPrivacy("Privacy_SpeechRecognition")
+            case .ready: break
+            }
+        }
+    }
+
+    private func permissionRow(_ ok: Bool,_ name: String, _ why: String, _ action: String, _ run: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             Image(systemName: ok ? "checkmark.circle.fill" : "circle.dashed").font(.system(size: 18)).foregroundStyle(ok ? .green : .secondary)
             VStack(alignment: .leading, spacing: 2) {
@@ -265,5 +280,15 @@ struct OnboardingView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, page == 0 ? 9 : 12)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
+    }
+}
+
+/// Lo que dice macOS de cada permiso; restringido cuenta como denegado (tampoco va a preguntar).
+private extension Doctor.Perm {
+    init(_ s: AVAuthorizationStatus) {
+        switch s { case .authorized: self = .granted; case .notDetermined: self = .notAsked; default: self = .denied }
+    }
+    init(_ s: SFSpeechRecognizerAuthorizationStatus) {
+        switch s { case .authorized: self = .granted; case .notDetermined: self = .notAsked; default: self = .denied }
     }
 }
