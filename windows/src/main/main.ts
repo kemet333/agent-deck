@@ -83,6 +83,7 @@ function state() {
     settings: s,
     hasOpenAIKey: !!store.readSecret('openai'),
     hasLastDictation: !!dictation?.lastText, // el texto no sale del proceso principal
+    hasRecording: !!dictation?.hasRecording, // ni el audio: solo si lo hay
     license: { pro: isPro(lic), email: lic?.email ?? '', founderUntil: founderUntil(lic) ? longDay(founderUntil(lic)!) : null, kind: lic ? (lic.instance === 'kemet' ? 'founder' : 'pro') : null },
     copilot: copilot?.status() ?? { connected: false, problem: null, markets: [], symbol: null },
     guard: guard?.summary() ?? null,
@@ -359,6 +360,7 @@ function ipc() {
   ipcMain.handle('voice:test', () => testKey(store.readSecret('openai') ?? '', store.getSettings().voice))
   ipcMain.handle('voice:toggle', () => dictation.toggle())
   ipcMain.handle('voice:copyLast', () => copyLastDictation())
+  ipcMain.handle('voice:retry', () => dictation.retry())
   ipcMain.handle('doctor', () => checks(doctorInput()))
   // se copia aquí: la página de Ajustes no tiene permiso de portapapeles
   ipcMain.handle('doctor:copy', async () => { await clipboard.writeText(report(doctorInput(), new Date())) })
@@ -399,6 +401,7 @@ function buildTray() {
     { label: T.s('Show or hide the bar', 'Mostrar u ocultar la barra'), accelerator: s.toggleBar, click: toggleBar },
     { label: T.s('Dictate', 'Dictar'), accelerator: s.dictate, click: () => dictation.toggle() },
     { label: T.s('Copy last dictation', 'Copiar lo último dictado'), enabled: !!dictation.lastText, click: () => void copyLastDictation() },
+    { label: T.s('Retry the last dictation', 'Reintentar el último dictado'), enabled: dictation.hasRecording, click: () => void dictation.retry() },
     { type: 'separator' },
     ...(update ? [{ label: T.s(`Update to ${update.version}`, `Actualizar a la ${update.version}`), enabled: !updating, click: () => void installUpdate() }, { type: 'separator' as const }] : []),
     { label: T.s('Quit Agent Bar', 'Salir de Agent Bar'), click: () => app.quit() },
@@ -422,6 +425,7 @@ app.whenReady().then(() => {
     openVoiceSettings: () => openSettings('voice'),
     copy: t => { void clipboard.writeText(t) },
     firstKept: () => { buildTray(); pushState() },
+    recordingChanged: () => { buildTray(); pushState() },
   })
   ipc()
   createBar()

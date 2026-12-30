@@ -130,6 +130,8 @@ function Voice({ s }: { s: AppState }) {
       <Row title={T.s('Start / stop', 'Empezar / parar')} detail={s.busyShortcuts.includes('dictate') ? busyText() : T.s('Hands-free; Esc cancels', 'Manos libres; Esc cancela')}><Accel value={s.settings.dictate} set={a => void api.setSettings({ dictate: a })} /></Row>
       <Row title={T.s('Last dictation', 'Lo último dictado')} detail={T.s('Kept only until you quit Agent Bar', 'Se guarda solo hasta cerrar Agent Bar')}>
         <button disabled={!s.hasLastDictation} onClick={() => void api.copyLastDictation()}>{T.s('Copy', 'Copiar')}</button></Row>
+      {s.hasRecording && <Row title={T.s('Saved recording', 'Grabación guardada')} detail={T.s('The text is copied, not pasted. The recording is deleted when you quit Agent Bar', 'El texto se copia, no se pega. La grabación se borra al cerrar Agent Bar')}>
+        <button disabled={s.voiceState !== 'idle'} onClick={() => void api.retryDictation()}>{T.s('Retry', 'Reintentar')}</button></Row>}
       <Row title={T.s('Press Enter after dictating', 'Pulsar Intro al terminar')} detail={T.s('Say «don\'t send» at the end to skip it once', 'Di «no lo envíes» al final para no enviarlo esa vez')}><Toggle on={v.autoEnter} set={x => set({ autoEnter: x })} /></Row>
       <Row title={T.s('Style', 'Estilo')}><select value={v.tone} onChange={e => set({ tone: e.target.value as any })}>
         {(['clean', 'verbatim', 'formal', 'casual', 'prompt'] as const).map(t => <option key={t} value={t}>{{ clean: T.s('Clean', 'Limpio'), verbatim: T.s('Verbatim', 'Literal'), formal: 'Formal', casual: T.s('Casual', 'Informal'), prompt: T.s('Prompt for an AI', 'Prompt para una IA') }[t]}</option>)}</select></Row>

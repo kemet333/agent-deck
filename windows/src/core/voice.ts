@@ -23,6 +23,8 @@ export const defaultVoicePrefs: VoicePrefs = {
 }
 
 export class VoiceError extends Error {}
+/** OpenAI ha respondido bien, pero sin texto: volver a mandar el mismo audio no sirve. */
+export class NoTextError extends VoiceError {}
 
 export function validKey(key: string): boolean {
   return /^sk-[A-Za-z0-9_-]{20,300}$/.test(key.trim())
@@ -77,7 +79,11 @@ export async function transcribe(audio: Uint8Array, mime: string, key: string, p
   form.append('file', new Blob([audio as BlobPart], { type: mime || 'audio/webm' }), `recording.${ext}`)
   const j = await perform(f, 'https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${key.trim()}` }, body: form })
   const text = typeof j?.text === 'string' ? j.text.trim() : ''
-  if (!text || text.length > 100_000) throw new VoiceError(T.s('No speech was recognised. Nothing was inserted.', 'No se ha reconocido voz. No se ha escrito nada.'))
+  if (!text || text.length > 100_000) {
+    // sin el campo «text» (un portal de wifi, una respuesta cortada) no es OpenAI diciendo que no hay voz
+    const Kind = typeof j?.text === 'string' && !text ? NoTextError : VoiceError
+    throw new Kind(T.s('No speech was recognised. Nothing was inserted.', 'No se ha reconocido voz. No se ha escrito nada.'))
+  }
   return text
 }
 

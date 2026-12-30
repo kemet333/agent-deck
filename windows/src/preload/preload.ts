@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('agentbar', {
   testOpenAIKey: () => ipcRenderer.invoke('voice:test'),
   toggleDictation: () => ipcRenderer.invoke('voice:toggle'),
   copyLastDictation: () => ipcRenderer.invoke('voice:copyLast'),
+  retryDictation: () => ipcRenderer.invoke('voice:retry'),
   doctor: () => ipcRenderer.invoke('doctor'),
   copyDoctorReport: () => ipcRenderer.invoke('doctor:copy'),
   sendAudio: (audio: Uint8Array, mime: string, peakDb: number) => ipcRenderer.send('voice:audio', audio, mime, peakDb),

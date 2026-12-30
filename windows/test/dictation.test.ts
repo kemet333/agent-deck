@@ -1,6 +1,6 @@
 import { globalShortcut } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { VoiceError, transcribe, transform } from '../src/core/voice'
+import { NoTextError, VoiceError, transcribe, transform } from '../src/core/voice'
 import { Dictation } from '../src/main/dictation'
 import { sendText } from '../src/main/sender'
 
@@ -15,7 +15,7 @@ vi.mock('../src/main/store', () => ({
 vi.mock('../src/core/voice', async original => ({ ...(await original<object>()), transcribe: vi.fn(), transform: vi.fn() }))
 
 function setup() {
-  const hooks = { command: vi.fn(), note: vi.fn(), state: vi.fn(), openVoiceSettings: vi.fn(), copy: vi.fn(), firstKept: vi.fn() }
+  const hooks = { command: vi.fn(), note: vi.fn(), state: vi.fn(), openVoiceSettings: vi.fn(), copy: vi.fn(), firstKept: vi.fn(), recordingChanged: vi.fn() }
   return { d: new Dictation(hooks), hooks }
 }
 const states = (t: ReturnType<typeof setup>) => t.hooks.state.mock.calls.map(c => c[0])
@@ -74,7 +74,8 @@ describe('dictado', () => {
     await t.d.deliver(speech(), 'audio/webm', -20)
     expect(t.hooks.copy).not.toHaveBeenCalled()
     expect(sendText).not.toHaveBeenCalled()
-    expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('The microphone disconnected. No connection with OpenAI.', 5)
+    expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('The microphone disconnected. No connection with OpenAI. Recording saved: retry in Settings → Voice.', 8)
+    expect(t.d.hasRecording).toBe(true)
     expect(states(t)).toEqual(['listening', 'working', 'idle'])
   })
 
@@ -180,5 +181,149 @@ describe('lo último dictado', () => {
     vi.mocked(transcribe).mockRejectedValueOnce(new VoiceError('No connection with OpenAI.'))
     await dictate(t)
     expect(t.d.lastText).toBe('hola mundo')
+  })
+})
+
+describe('reintentar la grabación', () => {
+  const offline = () => new VoiceError('No connection with OpenAI.')
+  const nothing = () => new NoTextError('No speech was recognised. Nothing was inserted.')
+  const failedNote = 'No connection with OpenAI. Recording saved: retry in Settings → Voice.'
+
+  async function dictate(t: ReturnType<typeof setup>, audio = speech(), peakDb = -20) {
+    t.d.start(); t.d.stop()
+    await t.d.deliver(audio, 'audio/webm', peakDb)
+  }
+  async function fail(t: ReturnType<typeof setup>, audio = speech(), error: Error = offline()) {
+    vi.mocked(transcribe).mockRejectedValueOnce(error)
+    await dictate(t, audio)
+  }
+
+  it('fallo y reintento correcto: copia sin pegar ni pulsar Intro, y borra la grabación', async () => {
+    const t = setup(), audio = speech()
+    await fail(t, audio)
+    expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith(failedNote, 8)
+    expect(t.d.hasRecording).toBe(true)
+    t.hooks.note.mockClear(); t.hooks.state.mockClear()
+    vi.mocked(transcribe).mockResolvedValueOnce('hola mundo, send it')
+    await t.d.retry()
+    expect(transcribe).toHaveBeenLastCalledWith(audio, 'audio/webm', 'sk-de-prueba', expect.anything())
+    expect(transform).toHaveBeenCalledExactlyOnceWith('hola mundo', 'sk-de-prueba', expect.anything(), 'clean')
+    expect(t.hooks.copy).toHaveBeenCalledExactlyOnceWith('hola mundo')
+    expect(sendText).not.toHaveBeenCalled()
+    expect(t.d.lastText).toBe('hola mundo')
+    expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('Dictation recovered and copied: paste it with Ctrl+V.', 6)
+    expect(states(t)).toEqual(['working', 'idle'])
+    expect(t.d.hasRecording).toBe(false)
+    expect(t.hooks.recordingChanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('fallo y reintento fallido: se conserva y dice el motivo', async () => {
+    const t = setup()
+    await fail(t)
+    t.hooks.note.mockClear()
+    vi.mocked(transcribe).mockRejectedValueOnce(new VoiceError('OpenAI rejected the key.'))
+    await t.d.retry()
+    expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('OpenAI rejected the key. Recording saved: retry in Settings → Voice.', 8)
+    expect(t.hooks.copy).not.toHaveBeenCalled()
+    expect(t.d.hasRecording).toBe(true)
+    expect(t.d.active).toBe(false)
+    await t.d.retry()
+    expect(t.hooks.copy).toHaveBeenCalledExactlyOnceWith('hola mundo')
+    expect(t.d.hasRecording).toBe(false)
+  })
+
+  it('respuesta sin texto: no se guarda', async () => {
+    const t = setup()
+    await fail(t, speech(), nothing())
+    expect(t.d.hasRecording).toBe(false)
+    expect(t.hooks.recordingChanged).not.toHaveBeenCalled()
+    expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('No speech was recognised. Nothing was inserted.', 5)
+  })
+
+  it('respuesta sin texto al reintentar: se borra', async () => {
+    const t = setup()
+    await fail(t)
+    t.hooks.note.mockClear()
+    vi.mocked(transcribe).mockRejectedValueOnce(nothing())
+    await t.d.retry()
+    expect(t.d.hasRecording).toBe(false)
+    expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('No speech was recognised. Nothing was inserted.', 5)
+  })
+
+  it('cancelado o en silencio: no se guarda', async () => {
+    const t = setup()
+    t.d.start(); t.d.cancel()
+    await t.d.deliver(speech(), 'audio/webm', -20)
+    await dictate(t, speech(), -100)
+    expect(t.d.hasRecording).toBe(false)
+    let reject!: (e: Error) => void
+    vi.mocked(transcribe).mockImplementationOnce(() => new Promise<string>((_, r) => { reject = r }))
+    t.d.start(); t.d.stop()
+    const p = t.d.deliver(speech(), 'audio/webm', -20)
+    t.d.cancel()
+    reject(offline()); await p
+    expect(t.d.hasRecording).toBe(false)
+  })
+
+  it('un dictado nuevo que sale bien no la borra', async () => {
+    const t = setup(), audio = speech()
+    await fail(t, audio)
+    await dictate(t)
+    expect(sendText).toHaveBeenCalledTimes(1)
+    expect(t.d.hasRecording).toBe(true)
+    await t.d.retry()
+    expect(vi.mocked(transcribe).mock.lastCall?.[0]).toBe(audio)
+  })
+
+  it('solo se guarda la del último fallo', async () => {
+    const t = setup(), second = speech()
+    await fail(t)
+    await fail(t, second)
+    expect(t.hooks.recordingChanged).toHaveBeenCalledTimes(1)
+    await t.d.retry()
+    expect(vi.mocked(transcribe).mock.lastCall?.[0]).toBe(second)
+    expect(t.d.hasRecording).toBe(false)
+  })
+
+  it('se ignora mientras se dicta o se transcribe, y sin grabación', async () => {
+    const t = setup()
+    await t.d.retry()
+    expect(transcribe).not.toHaveBeenCalled()
+    expect(t.hooks.state).not.toHaveBeenCalled()
+    await fail(t)
+    vi.mocked(transcribe).mockClear()
+    t.d.start()
+    await t.d.retry()
+    t.d.stop()
+    await t.d.retry()
+    expect(transcribe).not.toHaveBeenCalled()
+    expect(t.hooks.copy).not.toHaveBeenCalled()
+  })
+
+  it('mientras se reintenta no empieza otro dictado ni se puede cancelar', async () => {
+    const t = setup()
+    await fail(t)
+    t.hooks.command.mockClear()
+    const done = pending()
+    const p = t.d.retry()
+    expect(t.d.start()).toBe(false)
+    t.d.stop(); t.d.cancel(); await t.d.retry()
+    await t.d.deliver(speech(), 'audio/webm', -20)
+    expect(t.d.active).toBe(true)
+    done('hola mundo'); await p
+    expect(t.hooks.command).not.toHaveBeenCalled()
+    expect(transcribe).toHaveBeenCalledTimes(2)
+    expect(t.hooks.copy).toHaveBeenCalledExactlyOnceWith('hola mundo')
+    expect(t.d.active).toBe(false)
+  })
+
+  it('solo una respuesta con el texto vacío cuenta como «sin texto»', async () => {
+    const real = await vi.importActual<typeof import('../src/core/voice')>('../src/core/voice')
+    const ask = (body: string) => real.transcribe(speech(), 'audio/webm', 'sk-' + 'a'.repeat(30), real.defaultVoicePrefs,
+      (async () => new Response(body, { status: 200 })) as typeof fetch).catch(e => e)
+    expect(await ask('{"text":"  "}')).toBeInstanceOf(real.NoTextError)
+    const portal = await ask('<html></html>')
+    expect(portal).toBeInstanceOf(real.VoiceError)
+    expect(portal).not.toBeInstanceOf(real.NoTextError)
   })
 })
