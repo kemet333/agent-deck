@@ -267,9 +267,10 @@ function noteBusyShortcuts() {
 
 function setKeys(next: DeskKey[]) {
   keys = next
-  store.saveKeys(keys)
+  const saved = store.saveKeys(keys)
   registerShortcuts()
   pushState()
+  if (!saved) flashNote(T.s("Couldn't save your keys. Change them again before closing Agent Bar.", 'No se han podido guardar las teclas. Vuelve a cambiarlas antes de cerrar Agent Bar.'), 8)
 }
 
 // MARK: agentdeck://
