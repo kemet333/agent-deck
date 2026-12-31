@@ -32,8 +32,14 @@ const busyText = () => T.s('Another program already uses this shortcut. Pick ano
 function Welcome({ s, go }: { s: AppState; go: (p: Pane) => void }) {
   const { holdKey, dictate, keyModifier } = s.settings
   const steps = welcomeSteps({ hasOpenAIKey: s.hasOpenAIKey, holdKey, dictate, keyModifier, pro: s.license.pro, holdListening: s.holdListening, dictateBusy: s.busyShortcuts.includes('dictate') })
+  const language = s.settings.language
   return <>
-    <h1>{T.s('Welcome to Agent Bar', 'Bienvenido a Agent Bar')}</h1>
+    <div className="welcomehead">
+      <h1>{T.s('Welcome to Agent Bar', 'Bienvenido a Agent Bar')}</h1>
+      <div className="langs" role="group" aria-label="Language / Idioma">
+        {([['en', 'English'], ['es', 'Español']] as const).map(([id, name]) => <button key={id} lang={id} aria-pressed={language === id} onClick={() => { if (language !== id) void api.setSettings({ language: id }) }}>{name}</button>)}
+      </div>
+    </div>
     <p className="lead">{T.s('A bar of keys that types what you always type to your AI, and your voice when you would rather talk.', 'Una barra de teclas que escribe lo que siempre le escribes a tu IA, y tu voz cuando prefieres hablar.')}</p>
     <div className="steps">{steps.map((x, i) => <button key={x.pane} className="step" onClick={() => go(x.pane)}><em>{x.done ? '✓' : i + 1}</em><b>{x.title}</b><span>{x.text}</span></button>)}</div>
   </>
