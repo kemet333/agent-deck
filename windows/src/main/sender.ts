@@ -11,30 +11,50 @@ async function modifiersUp(max = 900) {
 }
 
 /** El portapapeles de antes, para devolverlo cuando el chat ya ha leído el texto (si nadie ha copiado otra cosa). */
-let restoring: { previous: string; ours: string; timer: NodeJS.Timeout } | null = null
+let restoring: { previous: string; ours: string; timer?: NodeJS.Timeout } | null = null
+
+/** Los envíos van de uno en uno: el siguiente no pega hasta que el anterior ha pulsado su Intro. */
+let queue: Promise<unknown> = Promise.resolve()
+
+/** Como en el Mac: un texto largo tarda más en entrar en el chat, así que el Intro espera en proporción (ms). */
+export function enterDelay(text: string): number {
+  return Math.min(900, 120 + text.length / 1500 * 1000)
+}
 
 /**
- * Escribe en la ventana de delante como en el Mac: pega (Ctrl+V), pulsa Intro a los 0,12 s si toca y devuelve el
- * portapapeles a los 0,8 s. `target`: si se da, primero se le devuelve el foco (el dictado vuelve a su chat).
+ * Escribe en la ventana de delante como en el Mac: pega (Ctrl+V), pulsa Intro si toca (`enterDelay`) y devuelve el
+ * portapapeles 0,8 s después. `target`: si se da, primero se le devuelve el foco (el dictado vuelve a su chat).
+ * Si al ir a pulsar Intro hay otra ventana delante, no se pulsa (el texto ya está pegado: devuelve true).
  */
 export async function sendText(text: string, enter: boolean, target?: bigint): Promise<boolean> {
   if (!text) return false
+  const turn = queue.then(() => deliver(text, enter, target))
+  queue = turn.catch(() => {})
+  return turn
+}
+
+async function deliver(text: string, enter: boolean, target?: bigint): Promise<boolean> {
   if (target !== undefined) {
     const fg = win.foreground()
     if (fg?.hwnd !== target && !win.focus(target)) return false
     await sleep(60)
   }
   await modifiersUp()
-  const previous = restoring ? restoring.previous : await clipboard.readText()
-  if (restoring) { clearTimeout(restoring.timer); restoring = null }
+  const previous = await userClipboard()
+  clearTimeout(restoring?.timer)
   await clipboard.writeText(text)
-  if (!win.send(win.chord(win.VK.V, { ctrl: true }))) return false
-  if (enter) { await sleep(120); win.send(win.chord(win.VK.RETURN)) }
-  const ours = text
-  restoring = { previous, ours, timer: setTimeout(async () => {
+  const pending: NonNullable<typeof restoring> = { previous, ours: text }
+  restoring = pending
+  const front = target ?? win.foreground()?.hwnd
+  if (!win.send(win.chord(win.VK.V, { ctrl: true }))) { restoring = null; return false }
+  if (enter) {
+    await sleep(enterDelay(text))
+    if (front === undefined || win.foreground()?.hwnd === front) win.send(win.chord(win.VK.RETURN))
+  }
+  pending.timer = setTimeout(async () => {
     restoring = null
-    if ((await clipboard.readText()) === ours) await clipboard.writeText(previous)
-  }, 800) }
+    if ((await clipboard.readText()) === text) await clipboard.writeText(previous)
+  }, 800)
   return true
 }
 
@@ -55,4 +75,8 @@ export async function selection(): Promise<string> {
   return got
 }
 
-export async function userClipboard(): Promise<string> { return restoring ? restoring.previous : await clipboard.readText() }
+/** Lo que el usuario tiene copiado: si aún está nuestro texto, lo de antes; si ha copiado otra cosa, eso. */
+export async function userClipboard(): Promise<string> {
+  const now = await clipboard.readText()
+  return restoring && now === restoring.ours ? restoring.previous : now
+}
