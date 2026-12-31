@@ -7,7 +7,7 @@ import { DoctorInput, checks, report } from '../core/doctor'
 import * as KT from '../core/keyText'
 import { DeskKey, allows, exeBase, installPack, ruleName, traderPacks } from '../core/keys'
 import { activate, founderUntil, isPro, lemonPost, longDay } from '../core/license'
-import { noteNeedsNotification } from '../core/notes'
+import { noteNeedsNotification, writeFailureNote } from '../core/notes'
 import { Shortcut, registerShortcutList } from '../core/shortcuts'
 import { testKey, validKey } from '../core/voice'
 import { BoardEngine } from './boardEngine'
@@ -206,6 +206,18 @@ function queueBoard(ev: string, data: string) {
 /** ¿Es una de nuestras ventanas la de delante? Entonces no hay chat al que escribir. */
 function isOurs(fg: win.Foreground | null) { return !!fg && (fg.pid === process.pid || exeBase(fg.exe) === exeBase(process.execPath)) }
 
+/** Escribe en la ventana de delante y, si no puede, lo dice en la barra. false: no seguir con la tecla. */
+async function typeText(text: string, enter: boolean): Promise<boolean> {
+  try {
+    if (await sendText(text, enter)) return true
+    flashNote(writeFailureNote(text ? 'copied' : 'empty'), 6)
+  } catch (e) {
+    console.warn('type failed', e)
+    flashNote(writeFailureNote('error'), 6)
+  }
+  return false
+}
+
 async function runKey(k: DeskKey, text = k.text) {
   const fg = win.foreground()
   if (process.platform !== 'win32') { flashNote('Windows only'); return }
@@ -222,6 +234,7 @@ async function runKey(k: DeskKey, text = k.text) {
     date: now.toLocaleDateString(T.es ? 'es-ES' : 'en-US'), time: now.toLocaleTimeString(T.es ? 'es-ES' : 'en-US', { hour: '2-digit', minute: '2-digit' }),
   }
   const steps = KT.steps(KT.fill(text, values))
+  if (!steps.length) { flashNote(writeFailureNote('empty'), 6); return }
   for (const [i, st] of steps.entries()) {
     if (st.wait > 0) await new Promise(r => setTimeout(r, st.wait * 1000))
     else if (i > 0) await new Promise(r => setTimeout(r, 500))
@@ -233,7 +246,7 @@ async function runKey(k: DeskKey, text = k.text) {
       if (verdict.message) flashNote(verdict.message, 4)
       continue
     }
-    await sendText(st.text, k.sendEnter)
+    if (!await typeText(st.text, k.sendEnter)) return
   }
 }
 
@@ -287,7 +300,7 @@ function openURL(raw: string) {
     case 'settings': openSettings(q('pane') || 'keys'); break
     case 'dictate': dictation.toggle(); break
     case 'press': { const n = Number(q('n')); if (n >= 1 && n <= 9) pressHotkey(n); break }
-    case 'send': if (q('text')) void sendText(q('text'), q('enter') !== '0'); break
+    case 'send': if (q('text')) void typeText(q('text'), q('enter') !== '0'); break
     case 'license': if (q('key')) void activateLicense(q('key')).then(() => openSettings('pro')); break
     case 'copilot':
       if (q('key') && copilot) {
