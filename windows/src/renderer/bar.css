@@ -23,7 +23,9 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: def
 .mic:hover { background: rgba(255,255,255,.12); }
 .mic.listening { background: var(--rec); color: #fff; box-shadow: 0 0 0 calc(var(--lvl) * 7px) rgba(255,77,79,.28); transition: box-shadow .06s; }
 .mic.working { color: var(--accent); }
-.note { padding: 0 14px; max-width: 640px; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+/* Hasta dos líneas. Su ancho no depende del de la ventana, que se ajusta después al de la píldora. Sin relleno
+   vertical: ahí asomaría la tercera línea. */
+.note { flex: 0 0 auto; width: max-content; max-width: 640px; padding: 0 14px; white-space: normal; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink); }
 .note.dim { color: var(--dim); }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

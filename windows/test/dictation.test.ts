@@ -347,4 +347,21 @@ describe('reintentar la grabación', () => {
       expect(t.hooks.note).toHaveBeenCalledExactlyOnceWith('Grabación guardada: reinténtala en Ajustes → Voz. Sin conexión con OpenAI.', 8)
     } finally { setLanguage('en') }
   })
+
+  it('en español, el aviso más largo cabe entero en las dos líneas de la barra', async () => {
+    const real = await vi.importActual<typeof import('../src/core/voice')>('../src/core/voice')
+    const t = setup()
+    setLanguage('es')
+    try {
+      const portal = await real.transcribe(speech(), 'audio/webm', 'sk-' + 'a'.repeat(30), real.defaultVoicePrefs,
+        (async () => new Response('<html></html>', { status: 200 })) as typeof fetch).catch(e => e)
+      vi.mocked(transcribe).mockRejectedValueOnce(new VoiceError(portal.message))
+      t.d.start()
+      await t.d.deliver(speech(), 'audio/webm', -20) // sin parar: el micrófono se ha desconectado
+      const note: string = t.hooks.note.mock.calls[0][0]
+      expect(note).toBe('Grabación guardada: reinténtala en Ajustes → Voz. El micrófono se ha desconectado. La respuesta no es válida. Si tu wifi pide iniciar sesión, hazlo primero.')
+      // Dos líneas de 640 px a 13 px.
+      expect(note.length).toBeLessThanOrEqual(170)
+    } finally { setLanguage('en') }
+  })
 })

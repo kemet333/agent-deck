@@ -178,8 +178,8 @@ export class Dictation {
   }
 
   /**
-   * El aviso de un fallo: si la grabación está guardada, primero eso y dónde se reintenta (la barra recorta lo largo);
-   * después, si pasó, que se desconectó el micrófono, y el motivo.
+   * El aviso de un fallo: si la grabación está guardada, primero eso y dónde se reintenta; después, si pasó, que se
+   * desconectó el micrófono, y el motivo. En la barra caben dos líneas y lo que sobre se recorta por el final.
    */
   private why(e: unknown, saved: boolean, lost = false): string {
     return [
