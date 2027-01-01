@@ -201,10 +201,14 @@ final class DeskStore: ObservableObject {
         DeskKey(label: "Stop", text: "stop, don't go on with that", hotkey: 6, icon: "stop.circle", group: "control"),
     ]
 
+    /// Cómo se leyeron las teclas al arrancar; con `.locked`, keys.json no se toca en toda la sesión.
+    let keysState: KeysFile.State
+
     init() {
         defer { DeskStore.shared = self }
-        if let data = try? Data(contentsOf: DeskStore.file),
-           let saved = try? JSONDecoder().decode([DeskKey].self, from: data), !saved.isEmpty {
+        let (saved, state) = KeysFile.load(DeskStore.file)
+        keysState = state
+        if !saved.isEmpty {
             // archivos de la primera versión (sin icono ni grupo): se completan desde las teclas de fábrica
             keys = saved.map { k in
                 guard k.icon == "circle", let d = DeskStore.defaults.first(where: { $0.text == k.text }) else { return k }
@@ -216,6 +220,8 @@ final class DeskStore: ObservableObject {
         mode = DeskMode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .dock
         collapsed = UserDefaults.standard.bool(forKey: "collapsed")
         style = BarStyle(rawValue: UserDefaults.standard.string(forKey: "style") ?? "") ?? .glass
+        // las buenas se guardan ya: si no, el aviso saldría en cada inicio
+        if state == .recovered { save() }
     }
 
     /// Al empezar a escuchar y al enviar: el sonido elegido (Chime, Ajustes → Voz → Sonido) y el toque del trackpad si tienes
@@ -249,6 +255,7 @@ final class DeskStore: ObservableObject {
     }
 
     func save() {
+        guard keysState != .locked else { return } // lo que hay en el disco puede ser lo único que queda de tus teclas
         do {
             try FileManager.default.createDirectory(at: DeskStore.folder, withIntermediateDirectories: true)
             let encoder = JSONEncoder()

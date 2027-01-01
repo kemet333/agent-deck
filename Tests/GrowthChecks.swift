@@ -105,7 +105,83 @@ struct GrowthChecks {
         let old = #"[{"label":"a","text":"b"}]"#
         check((try? JSONDecoder().decode([DeskKey].self, from: Data(old.utf8)))?.first?.team == "", "teclas viejas = tuyas")
 
+        keysFile()
+
         if failures > 0 { print("GROWTH_FAIL \(failures)"); exit(1) }
         print("GROWTH_OK")
+    }
+
+    /// keys.json al arrancar, siempre en una carpeta temporal propia (nunca las teclas de verdad).
+    static func keysFile() {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("agentbar-keys-\(UUID().uuidString)", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("keys.json"), bak = dir.appendingPathComponent("keys.json.bak")
+        func load(_ data: Data) -> (keys: [DeskKey], state: KeysFile.State) {
+            try? fm.removeItem(at: bak)
+            try? data.write(to: file)
+            return KeysFile.load(file)
+        }
+        func json(_ key: DeskKey) -> String { String(decoding: (try? JSONEncoder().encode(key)) ?? Data(), as: UTF8.self) }
+
+        let none = KeysFile.load(file)
+        check(none.state == .firstRun && none.keys.isEmpty, "sin archivo: primer arranque (\(none.state))")
+        check(!fm.fileExists(atPath: bak.path), "sin archivo: sin copia")
+
+        let first = DeskKey(label: "Sigue", text: "sigue", hotkey: 3), second = DeskKey(label: "Tests", text: "pasa los tests", hotkey: 1)
+        let good = load(Data("[\(json(first)),\(json(second))]".utf8))
+        check(good.state == .ok && good.keys == [first, second], "archivo correcto (\(good.state))")
+        check(!fm.fileExists(atPath: bak.path), "archivo correcto: sin copia")
+
+        let mixedData = Data("[\n  \(json(first)),\n  {\"label\":\"rota\"},\n  \(json(second))\n]\n".utf8)
+        let mixed = load(mixedData)
+        check(mixed.state == .recovered, "una entrada dañada: recuperado (\(mixed.state))")
+        check(mixed.keys == [first, second], "una dañada entre dos buenas: las buenas en su orden, con id y atajo")
+        check((try? Data(contentsOf: bak)) == mixedData, "una entrada dañada: copia idéntica")
+
+        let brokenData = Data("[{\"label\":\"a\",".utf8)
+        let broken = load(brokenData)
+        check(broken.state == .recovered && broken.keys.isEmpty, "JSON roto (\(broken.state))")
+        check((try? Data(contentsOf: bak)) == brokenData, "JSON roto: copia idéntica")
+
+        let notList = load(Data(#"{"label":"a","text":"b"}"#.utf8))
+        check(notList.state == .recovered && notList.keys.isEmpty, "no es una lista (\(notList.state))")
+
+        let empty = load(Data("[]".utf8))
+        check(empty.state == .ok && empty.keys.isEmpty, "lista vacía (\(empty.state))")
+        check(!fm.fileExists(atPath: bak.path), "lista vacía: sin copia")
+
+        let allBad = load(Data(#"[{"label":"a"},3,null,{"label":"a","text":"b","hotkey":"1"}]"#.utf8))
+        check(allBad.state == .recovered && allBad.keys.isEmpty, "todas dañadas (\(allBad.state), \(allBad.keys.count))")
+        check(fm.fileExists(atPath: bak.path), "todas dañadas: con copia")
+
+        let bytes = Data([0xEF, 0xBB, 0xBF, 0x5B, 0x00, 0xFF, 0xFE, 0x0D, 0x0A])
+        check(load(bytes).state == .recovered && (try? Data(contentsOf: bak)) == bytes, "la copia es idéntica byte a byte")
+
+        // la copia no se puede hacer (hay una carpeta con su nombre): no se toca nada
+        try? fm.removeItem(at: bak)
+        try? fm.createDirectory(at: bak, withIntermediateDirectories: true)
+        try? Data("x".utf8).write(to: bak.appendingPathComponent("dentro"))
+        try? mixedData.write(to: file)
+        let noCopy = KeysFile.load(file)
+        check(noCopy.state == .locked && noCopy.keys == [first, second], "sin copia posible: bloqueado con las buenas (\(noCopy.state))")
+        check((try? Data(contentsOf: file)) == mixedData, "sin copia posible: el archivo queda intacto")
+
+        // ilegible: una carpeta con el nombre del archivo (no depende de permisos)
+        try? fm.removeItem(at: bak)
+        try? fm.removeItem(at: file)
+        try? fm.createDirectory(at: file, withIntermediateDirectories: true)
+        let inside = file.appendingPathComponent("dentro")
+        try? Data("x".utf8).write(to: inside)
+        let unreadable = KeysFile.load(file)
+        check(unreadable.state == .locked && unreadable.keys.isEmpty, "ilegible: bloqueado (\(unreadable.state))")
+        check((try? Data(contentsOf: inside)) == Data("x".utf8) && !fm.fileExists(atPath: bak.path), "ilegible: intacto y sin copia")
+
+        for state in [KeysFile.State.recovered, .locked] {
+            let w = KeysFile.warning(state)
+            check(w?.title.isEmpty == false && w?.text.isEmpty == false, "texto del aviso: \(state)")
+        }
+        check(KeysFile.warning(.ok) == nil && KeysFile.warning(.firstRun) == nil, "sin nada dañado no hay aviso")
     }
 }

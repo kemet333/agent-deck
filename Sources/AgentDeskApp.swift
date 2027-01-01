@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var dashWindow: NSWindow?
     var board: BoardWindowController?
     var styleSync: AnyCancellable?
+    var warnedAboutKeys = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -97,6 +98,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.voice.showDeck = { [weak self] in guard let self else{return};self.voiceWindow?.orderOut(nil);self.store.collapsed=false;self.panel.orderFrontRegardless() }
         store.voice.onShortcutsChanged = { [weak self] in if self?.store.voice.active == true{self?.store.voice.cancel()};self?.voiceHotkeys?.install() }
         _ = Sender.accessibilityGranted(prompt: true)
+        // en la siguiente vuelta, con la app ya arrancada (no con DispatchQueue: el diálogo dejaría parada la cola principal)
+        perform(#selector(warnAboutKeys), with: nil, afterDelay: 0)
+    }
+
+    /// Teclas dañadas o que no se han podido leer: se dice una vez por arranque, en un diálogo (en la barra saldría cortado).
+    @objc func warnAboutKeys() {
+        guard !warnedAboutKeys, let warning = KeysFile.warning(store.keysState) else { return }
+        warnedAboutKeys = true
+        NSApp.activate(ignoringOtherApps: true)
+        let a = NSAlert()
+        a.messageText = warning.title
+        a.informativeText = warning.text
+        a.addButton(withTitle: "OK")
+        a.runModal()
     }
 
     // MARK: URL scheme: agentdeck://toggle · settings?pane=doctor · dictate · press?n=3 · send?text=hola · show · style?name=glass
@@ -397,6 +412,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let answer = a.runModal()
         if a.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: "neverMoveToApplications") }
         guard answer == .alertFirstButtonReturn else { return false }
+        warnAboutKeys() // antes de reabrirse: la copia de Aplicaciones ya leerá las teclas arregladas y no avisaría
         let dest = URL(fileURLWithPath: "/Applications").appendingPathComponent(here.lastPathComponent)
         let fm = FileManager.default
         do {
