@@ -75,6 +75,8 @@ final class VoiceController: ObservableObject {
     }
     var onShortcutsChanged: (()->Void)?
     var onDelivered: ((String)->Void)?
+    /// El dictado no ha entrado en el chat: ya está copiado, falta decirlo.
+    var onUndelivered: ((String)->Void)?
     /// «Dile al de Kemet que siga» y «permítelo»: si va a un agente que espera en la barra, se le manda a él y no se escribe.
     var routeToAgent: ((String)->Bool)?
     /// Desde que se suelta Fn hasta que el texto entra en el chat, y si fue con el tiempo real: «Listo en 0,4 s».
@@ -116,6 +118,7 @@ final class VoiceController: ObservableObject {
     var canInsertOriginal:Bool{target != nil && sessionID != nil}
     private let captureTarget:(Bool)throws->TextTarget
     private let deliverText:VoiceDelivery
+    private let copyText:@MainActor (String)->Void
     private let storage: VoiceStorage
     private let client: OpenAIVoiceClient
     private let recorder: any VoiceRecording
@@ -187,8 +190,9 @@ final class VoiceController: ObservableObject {
         case .idle: return T.s("Dictate","Dictar")
         }
     }
-    init(storage:VoiceStorage,client:OpenAIVoiceClient=OpenAIVoiceClient(),recorder:(any VoiceRecording)?=nil,keyProvider:(()->String)?=nil,microphonePermission:(() async ->Bool)?=nil,captureTarget:((Bool)throws->TextTarget)?=nil,deliverText:VoiceDelivery?=nil,saveCredential:((String)throws->Void)?=nil,removeCredential:(()throws->Void)?=nil,frontApp:(()->(name:String,bundle:String?))?=nil,failureReset:TimeInterval=6) {
+    init(storage:VoiceStorage,client:OpenAIVoiceClient=OpenAIVoiceClient(),recorder:(any VoiceRecording)?=nil,keyProvider:(()->String)?=nil,microphonePermission:(() async ->Bool)?=nil,captureTarget:((Bool)throws->TextTarget)?=nil,deliverText:VoiceDelivery?=nil,saveCredential:((String)throws->Void)?=nil,removeCredential:(()throws->Void)?=nil,frontApp:(()->(name:String,bundle:String?))?=nil,failureReset:TimeInterval=6,copyText:(@MainActor (String)->Void)?=nil) {
         self.failureReset=failureReset
+        self.copyText=copyText ?? Sender.copy
         self.frontApp=frontApp ?? {let app=NSWorkspace.shared.frontmostApplication;return(app?.localizedName ?? "App",app?.bundleIdentifier)}
         self.saveCredential=saveCredential ?? VoiceKeychain.save;self.removeCredential=removeCredential ?? VoiceKeychain.remove
         self.captureTarget=captureTarget ?? {try Sender.capture(selection:$0)}
@@ -461,7 +465,7 @@ final class VoiceController: ObservableObject {
             let enter = spokenSend ?? (snapshot.autoEnter && !protectedTerminal && !noisy)
             Sender.quickSend(text,enter:enter,confirmEnter:loose){[weak self] result in
                 guard let self,self.sessionID==id else{return}
-                if case .failure(let e)=result{Sender.copy(text);self.log("envío rápido: "+e.localizedDescription)}
+                if case .failure(let e)=result{self.notDelivered(text,e,route:"envío rápido");return}
                 if self.draft==text{self.draft="";self.raw="";self.phase = .idle}
                 self.onDelivered?(text)
             }
@@ -473,11 +477,17 @@ final class VoiceController: ObservableObject {
                 if self.draft==text{self.draft="";self.raw="";self.phase = .idle}else{self.phase = .draft;self.message=T.s("The previous version was inserted. Your edited draft is kept.","Se ha insertado la versión anterior. Se conserva el borrador editado.")}
                 if self.snapshot.autoEnter && self.snapshot.guardTerminal && Sender.isTerminal(target){self.message=T.s("Pasted without Enter in a protected terminal/editor. Submit it manually.","Pegado sin Intro en un terminal/editor protegido. Envíalo manualmente.")}
                 self.onDelivered?(text)
-            case .failure(let error):
-                // sin «Borrador listo» colgado: el texto queda en el historial y en el portapapeles para pegarlo a mano
-                if !(error is CancellationError) { Sender.copy(text);self.log("envío: "+error.localizedDescription) }
-                self.draft="";self.raw="";self.phase = .idle;self.message=""}
+            case .failure(let error):self.notDelivered(text,error,route:"envío")}
         }
+    }
+    /// No ha llegado al chat (los dos caminos): no cuenta como enviado. Sin «Borrador listo» colgado: el texto queda en el
+    /// historial y en el portapapeles para pegarlo a mano; un borrador editado entretanto se conserva. Cancelar no copia ni avisa.
+    private func notDelivered(_ text:String,_ error:Error,route:String) {
+        let cancelled=error is CancellationError
+        if !cancelled { copyText(text);log(route+": "+error.localizedDescription) }
+        if draft==text{draft="";raw=""}
+        phase = .idle;message=""
+        if !cancelled { onUndelivered?(text) }
     }
     func copyDraft(){guard !draft.isEmpty else{return};Sender.copy(draft);message=T.s("Copied. The draft remains available.","Copiado. El borrador sigue disponible.")}
     func useOriginal(){guard !active,!raw.isEmpty else{return};draft=purpose == .command ? target?.selectedText ?? "":raw;phase = .draft;if let id=sessionID{remember(draft,id:id,kind:"original")};message=T.s("Original transcript selected. Review before inserting.","Transcripción original seleccionada. Revísala antes de insertar.")}

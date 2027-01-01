@@ -19,6 +19,8 @@ enum PasteTiming {
     // Los avisos de un pegado rápido que falla, (inglés, español): el hueco de la barra es de una línea (34 caracteres como mucho).
     static let noPermission = (en: "Accessibility permission missing", es: "Falta permiso de Accesibilidad")
     static let noClipboard = (en: "Not typed: clipboard failed", es: "No escrito: falló el portapapeles")
+    // Un dictado que no ha llegado al chat: queda copiado y la barra dice cómo recuperarlo.
+    static let undelivered = (en: "Not typed: paste it with ⌘V", es: "No escrito: pégalo con ⌘V")
 
     /// Cómo acabó un pegado rápido (las teclas de la barra): si nadie lee el texto, no cuenta como hecho.
     enum Outcome: Equatable {

@@ -139,6 +139,10 @@ final class DeskStore: ObservableObject {
                 DispatchQueue.main.asyncAfter(deadline:.now()+2.2){ if self?.flash==n { self?.flash="" } }
             }
         }
+        controller.onUndelivered = { [weak self] _ in
+            let n=PasteTiming.undelivered
+            self?.flashNote(T.s(n.en,n.es), for: 6)
+        }
         controller.objectWillChange.sink { [weak self, weak controller] in
             DispatchQueue.main.async {
                 guard let self, let controller else { return }

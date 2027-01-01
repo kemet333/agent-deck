@@ -328,6 +328,39 @@ struct VoiceChecks {
             literal.cancel()
             brief.shutdown();steady.shutdown();literal.shutdown()
         }
+        // un dictado que no llega al chat: se copia, se avisa y no cuenta como enviado (entrega y portapapeles falsos)
+        do{
+            var result:Result<Void,Error> = .failure(VoiceServiceError(message:"Synthetic delivery failure"))
+            var copies:[String]=[],delivered:[String]=[],undelivered:[String]=[]
+            var hold=false,finish:((Result<Void,Error>)->Void)?
+            let folder=root.appendingPathComponent("undelivered")
+            let lost=VoiceController(storage:testStorage(folder),client:api,recorder:FakeRecorder(),keyProvider:{"sk-synthetic-only"},microphonePermission:{true},captureTarget:{_ in capturedTarget},deliverText:{_,_,_,_,_,_,done in if hold{finish=done}else{done(result)}},frontApp:{("Synthetic app","test.synthetic")},copyText:{copies.append($0)})
+            lost.onDelivered={delivered.append($0)};lost.onUndelivered={undelivered.append($0)}
+            lost.preferences.autoPaste=true;lost.preferences.tone = .verbatim
+            let said="Synthetic undelivered dictation."
+            MockHTTP.configure{_ in .init(body:json(["text":said]))}
+            lost.start();await wait{lost.phase == .listening};lost.stop();await wait{lost.phase == .idle}
+            check("a failed delivery copies the text once and warns once",copies==[said] && undelivered==[said])
+            check("a failed delivery never counts as sent",delivered.isEmpty)
+            check("a failed delivery leaves voice idle and keeps the text in history",!lost.active && lost.draft.isEmpty && lost.message.isEmpty && lost.history.first?.text==said)
+            let voiceLog=(try? String(contentsOf:folder.appendingPathComponent("voice.log"),encoding:.utf8)) ?? ""
+            check("a failed delivery logs the reason, never the dictation",voiceLog.contains("envío: Synthetic delivery failure") && !voiceLog.contains(said))
+            result = .success(());copies=[];undelivered=[]
+            lost.start()
+            check("dictating again works right after a failed delivery",lost.active)
+            await wait{lost.phase == .listening};lost.stop();await wait{lost.phase == .idle}
+            check("a successful delivery counts as sent once, without warning or copy",delivered==[said] && undelivered.isEmpty && copies.isEmpty)
+            result = .failure(CancellationError());delivered=[]
+            lost.start();await wait{lost.phase == .listening};lost.stop();await wait{lost.phase == .idle}
+            check("a cancelled delivery neither warns, counts nor copies",delivered.isEmpty && undelivered.isEmpty && copies.isEmpty && lost.draft.isEmpty)
+            hold=true
+            lost.start();await wait{lost.phase == .listening};lost.stop();await wait{finish != nil}
+            lost.draft="Edited while failing";finish?(.failure(VoiceServiceError(message:"Synthetic delivery failure")))
+            check("a failed delivery keeps a draft edited meanwhile",lost.phase == .idle && lost.draft=="Edited while failing" && copies==[said] && undelivered==[said] && delivered.isEmpty)
+            let notice=PasteTiming.undelivered
+            check("undelivered notice fits in 34 characters in both languages",[notice.en,notice.es].allSatisfy{!$0.isEmpty && $0.count<=34})
+            lost.shutdown()
+        }
         // órdenes dichas al final
         let c1=SpokenCommands.parse("Revisa el login, y envíalo.");check("spoken «y envíalo» sends and is removed",c1.text=="Revisa el login" && c1.send==true)
         let c2=SpokenCommands.parse("Arregla el test, no lo envíes");check("spoken «no lo envíes» holds Enter",c2.text=="Arregla el test" && c2.send==false)
