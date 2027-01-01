@@ -1,12 +1,15 @@
-import { BrowserWindow, Menu, Notification, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, screen, session, shell } from 'electron'
+import { BrowserWindow, Menu, Notification, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, screen, session, shell, systemPreferences } from 'electron'
 import { spawn } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import { T, setLanguage } from '../core/i18n'
+import { DoctorInput, checks, report } from '../core/doctor'
 import * as KT from '../core/keyText'
 import { DeskKey, allows, exeBase, installPack, ruleName, traderPacks } from '../core/keys'
 import { activate, founderUntil, isPro, lemonPost, longDay } from '../core/license'
-import { validKey } from '../core/voice'
+import { noteNeedsNotification, writeFailureNote } from '../core/notes'
+import { Shortcut, registerShortcutList } from '../core/shortcuts'
+import { testKey, validKey } from '../core/voice'
 import { BoardEngine } from './boardEngine'
 import { CopilotLive } from './copilotLive'
 import { Dictation } from './dictation'
@@ -35,6 +38,7 @@ let board: BoardEngine | null = null
 let copilot: CopilotLive | null = null
 let guard: TraderGuard
 let dictation: Dictation
+let busyShortcuts: string[] = []
 
 // MARK: una sola copia, y agentdeck:// (el botón «Activar en Agent Bar» de kemet-capital.com/welcome)
 
@@ -51,11 +55,18 @@ app.on('second-instance', (_e, argv) => {
   if (url) openURL(url); else showBar()
 })
 
-function flashNote(text: string, seconds = 4) {
+/** `callerNotifies`: quien llama ya muestra su propia notificación de Windows. */
+function flashNote(text: string, seconds = 4, callerNotifies = false) {
   note = text
   if (noteTimer) clearTimeout(noteTimer)
   noteTimer = setTimeout(() => { note = ''; pushState() }, seconds * 1000)
   pushState()
+  // con la barra plegada el orbe no tiene sitio para el texto: sale también como notificación
+  try {
+    if (noteNeedsNotification(text, store.getSettings().collapsed, callerNotifies) && Notification.isSupported()) {
+      new Notification({ title: 'Agent Bar', body: text, silent: true }).show()
+    }
+  } catch (e) { console.warn('note notification failed', e) } // el dictado y las teclas siguen
 }
 
 function pushState() {
@@ -67,16 +78,29 @@ function state() {
   const s = store.getSettings()
   const lic = store.loadLicense()
   return {
-    version: app.getVersion(), keys, note, voiceState,
+    version: app.getVersion(), keys, note, voiceState, busyShortcuts, holdListening: holdToTalk !== null,
     update: update && { version: update.version, url: update.page, notes: update.notes }, updateStatus, updating,
     settings: s,
     hasOpenAIKey: !!store.readSecret('openai'),
+    hasLastDictation: !!dictation?.lastText, // el texto no sale del proceso principal
+    hasRecording: !!dictation?.hasRecording, // ni el audio: solo si lo hay
     license: { pro: isPro(lic), email: lic?.email ?? '', founderUntil: founderUntil(lic) ? longDay(founderUntil(lic)!) : null, kind: lic ? (lic.instance === 'kemet' ? 'founder' : 'pro') : null },
     copilot: copilot?.status() ?? { connected: false, problem: null, markets: [], symbol: null },
     guard: guard?.summary() ?? null,
     packs: traderPacks().map(p => ({ id: p.id, name: p.name, about: p.about, installed: p.keys.every(k => keys.some(x => x.text === k.text && JSON.stringify(x.apps) === JSON.stringify(k.apps))) })),
     rules: Object.fromEntries(keys.flatMap(k => k.apps).map(r => [r, ruleName(r)])),
     previews: Object.fromEntries(keys.map(k => [k.id, KT.preview(k.text)])),
+  }
+}
+
+/** Los datos del Diagnóstico (la lógica está en core/doctor.ts). Ni abre el micrófono ni llama a OpenAI. */
+function doctorInput(): DoctorInput {
+  let mic: DoctorInput['mic'] = 'unknown'
+  try { mic = systemPreferences.getMediaAccessStatus('microphone') } catch (e) { console.warn('mic status failed', e) }
+  const s = store.getSettings()
+  return {
+    version: app.getVersion(), windows: os.release(), hasOpenAIKey: !!store.readSecret('openai'), mic,
+    holdKey: s.holdKey, holdListening: holdToTalk !== null, busyShortcuts, update: update?.version ?? null,
   }
 }
 
@@ -182,6 +206,18 @@ function queueBoard(ev: string, data: string) {
 /** ¿Es una de nuestras ventanas la de delante? Entonces no hay chat al que escribir. */
 function isOurs(fg: win.Foreground | null) { return !!fg && (fg.pid === process.pid || exeBase(fg.exe) === exeBase(process.execPath)) }
 
+/** Escribe en la ventana de delante y, si no puede, lo dice en la barra. false: no seguir con la tecla. */
+async function typeText(text: string, enter: boolean): Promise<boolean> {
+  try {
+    if (await sendText(text, enter)) return true
+    flashNote(writeFailureNote(text ? 'copied' : 'empty'), 6)
+  } catch (e) {
+    console.warn('type failed', e)
+    flashNote(writeFailureNote('error'), 6)
+  }
+  return false
+}
+
 async function runKey(k: DeskKey, text = k.text) {
   const fg = win.foreground()
   if (process.platform !== 'win32') { flashNote('Windows only'); return }
@@ -198,6 +234,7 @@ async function runKey(k: DeskKey, text = k.text) {
     date: now.toLocaleDateString(T.es ? 'es-ES' : 'en-US'), time: now.toLocaleTimeString(T.es ? 'es-ES' : 'en-US', { hour: '2-digit', minute: '2-digit' }),
   }
   const steps = KT.steps(KT.fill(text, values))
+  if (!steps.length) { flashNote(writeFailureNote('empty'), 6); return }
   for (const [i, st] of steps.entries()) {
     if (st.wait > 0) await new Promise(r => setTimeout(r, st.wait * 1000))
     else if (i > 0) await new Promise(r => setTimeout(r, 500))
@@ -209,7 +246,7 @@ async function runKey(k: DeskKey, text = k.text) {
       if (verdict.message) flashNote(verdict.message, 4)
       continue
     }
-    await sendText(st.text, k.sendEnter)
+    if (!await typeText(st.text, k.sendEnter)) return
   }
 }
 
@@ -222,18 +259,31 @@ function pressHotkey(n: number) {
 function registerShortcuts() {
   globalShortcut.unregisterAll()
   const s = store.getSettings()
-  const tryReg = (acc: string, fn: () => void) => { try { if (acc && !globalShortcut.register(acc, fn)) console.warn('shortcut busy', acc) } catch { console.warn('bad shortcut', acc) } }
-  for (let n = 1; n <= 9; n++) if (keys.some(k => k.hotkey === n)) tryReg(`${s.keyModifier}+${n}`, () => pressHotkey(n))
-  tryReg(s.toggleBar, toggleBar)
-  tryReg(s.dictate, () => dictation.toggle())
-  tryReg(s.board, openBoard)
+  const list: Shortcut[] = []
+  for (let n = 1; n <= 9; n++) if (keys.some(k => k.hotkey === n)) list.push({ id: String(n), accelerator: `${s.keyModifier}+${n}`, run: () => pressHotkey(n) })
+  list.push(
+    { id: 'toggleBar', accelerator: s.toggleBar, run: toggleBar },
+    { id: 'dictate', accelerator: s.dictate, run: () => dictation.toggle() },
+    { id: 'board', accelerator: s.board, run: openBoard },
+  )
+  busyShortcuts = registerShortcutList(list, (acc, run) => globalShortcut.register(acc, run))
+  if (busyShortcuts.length) console.warn('shortcut busy', busyShortcuts.join(', '))
+}
+
+/** Solo al arrancar: después, el aviso está en la fila de cada atajo en Ajustes. */
+function noteBusyShortcuts() {
+  if (!busyShortcuts.length) return
+  const voice = busyShortcuts.includes('dictate'), general = busyShortcuts.some(id => id !== 'dictate')
+  const where = [general && T.s('Settings → General', 'Ajustes → General'), voice && T.s('Settings → Voice', 'Ajustes → Voz')].filter(Boolean).join(T.s(' and ', ' y '))
+  flashNote(T.s(`Another program already uses one of your shortcuts: ${where}`, `Otro programa ya usa uno de tus atajos: ${where}`), 6)
 }
 
 function setKeys(next: DeskKey[]) {
   keys = next
-  store.saveKeys(keys)
+  const saved = store.saveKeys(keys)
   registerShortcuts()
   pushState()
+  if (!saved) flashNote(T.s("Couldn't save your keys. Change them again before closing Agent Bar.", 'No se han podido guardar las teclas. Vuelve a cambiarlas antes de cerrar Agent Bar.'), 8)
 }
 
 // MARK: agentdeck://
@@ -250,13 +300,13 @@ function openURL(raw: string) {
     case 'settings': openSettings(q('pane') || 'keys'); break
     case 'dictate': dictation.toggle(); break
     case 'press': { const n = Number(q('n')); if (n >= 1 && n <= 9) pressHotkey(n); break }
-    case 'send': if (q('text')) void sendText(q('text'), q('enter') !== '0'); break
+    case 'send': if (q('text')) void typeText(q('text'), q('enter') !== '0'); break
     case 'license': if (q('key')) void activateLicense(q('key')).then(() => openSettings('pro')); break
     case 'copilot':
       if (q('key') && copilot) {
         const ok = copilot.connect(q('key'))
+        showBar() // antes de la nota: ya desplegada, no hace falta notificación
         flashNote(ok ? T.s('Kemet copilot connected: open TradingView', 'Copiloto de Kemet conectado: abre TradingView') : (copilot.status().problem ?? T.s("That key didn't work", 'Esa clave no ha valido')), 5)
-        showBar()
       } else openSettings('trading')
       break
   }
@@ -267,6 +317,14 @@ async function activateLicense(code: string) {
   if (r.keep) store.saveLicense(r.saved)
   flashNote(r.message, 6)
   return r
+}
+
+/** Desde la bandeja o desde Ajustes → Voz. */
+async function copyLastDictation() {
+  const text = dictation.lastText
+  if (!text) return
+  await clipboard.writeText(text)
+  flashNote(T.s('Last dictation copied.', 'Lo último dictado, copiado.'), 3)
 }
 
 // MARK: IPC
@@ -312,7 +370,14 @@ function ipc() {
     pushState()
     return { ok, message: ok ? '' : T.s("Windows couldn't store the key securely.", 'Windows no ha podido guardar la clave de forma segura.') }
   })
+  // la clave se lee aquí y no vuelve a la ventana: solo el resultado
+  ipcMain.handle('voice:test', () => testKey(store.readSecret('openai') ?? '', store.getSettings().voice))
   ipcMain.handle('voice:toggle', () => dictation.toggle())
+  ipcMain.handle('voice:copyLast', () => copyLastDictation())
+  ipcMain.handle('voice:retry', () => dictation.retry())
+  ipcMain.handle('doctor', () => checks(doctorInput()))
+  // se copia aquí: la página de Ajustes no tiene permiso de portapapeles
+  ipcMain.handle('doctor:copy', async () => { await clipboard.writeText(report(doctorInput(), new Date())) })
   ipcMain.on('voice:audio', (_e, audio: Uint8Array, mime: string, peakDb: number) => { void dictation.deliver(audio, mime, peakDb) })
   ipcMain.on('voice:failed', (_e, reason: string) => dictation.failed(reason))
   ipcMain.handle('license:activate', async (_e, code: string) => { const r = await activateLicense(code); pushState(); return r.message })
@@ -349,6 +414,8 @@ function buildTray() {
     { type: 'separator' },
     { label: T.s('Show or hide the bar', 'Mostrar u ocultar la barra'), accelerator: s.toggleBar, click: toggleBar },
     { label: T.s('Dictate', 'Dictar'), accelerator: s.dictate, click: () => dictation.toggle() },
+    { label: T.s('Copy last dictation', 'Copiar lo último dictado'), enabled: !!dictation.lastText, click: () => void copyLastDictation() },
+    { label: T.s('Retry the last dictation', 'Reintentar el último dictado'), enabled: dictation.hasRecording, click: () => void dictation.retry() },
     { type: 'separator' },
     ...(update ? [{ label: T.s(`Update to ${update.version}`, `Actualizar a la ${update.version}`), enabled: !updating, click: () => void installUpdate() }, { type: 'separator' as const }] : []),
     { label: T.s('Quit Agent Bar', 'Salir de Agent Bar'), click: () => app.quit() },
@@ -371,16 +438,20 @@ app.whenReady().then(() => {
     state: s => { voiceState = s; pushState() },
     openVoiceSettings: () => openSettings('voice'),
     copy: t => { void clipboard.writeText(t) },
+    firstKept: () => { buildTray(); pushState() },
+    recordingChanged: () => { buildTray(); pushState() },
   })
   ipc()
   createBar()
   buildTray()
   registerShortcuts()
+  // tras una actualización, espera a que se vaya la nota de «actualizada» para no taparla
+  setTimeout(noteBusyShortcuts, process.argv.includes('--updated') ? 7500 : 1500)
   holdToTalk = installHoldToTalk(dictation, store.getSettings().holdKey)
   copilot = new CopilotLive({
     settings: () => store.getSettings(), readKey: () => store.readSecret('kemet'), writeKey: k => store.writeSecret('kemet', k),
     alert: (title, body) => {
-      flashNote(`${title} · ${body}`, 8)
+      flashNote(`${title} · ${body}`, 8, true)
       if (Notification.isSupported()) new Notification({ title, body, silent: false }).show()
     },
     changed: pushState,

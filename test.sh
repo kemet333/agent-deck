@@ -3,6 +3,20 @@ set -euo pipefail
 project_dir="${0:A:h}"
 voice_test_dir="${AGENT_DECK_TEST_DIR:-${TMPDIR:-/private/tmp}/agent-deck-voice-tests-$UID}"
 mkdir -p "$voice_test_dir/modules"
+# La app entera: cada archivo debe estar en build.sh y todos juntos deben compilar (solo tipos, sin generar nada).
+app_sources=("$project_dir"/Sources/*.swift)
+for source_file in $app_sources; do
+  if ! grep -qF -- "/Sources/${source_file:t}" "$project_dir/build.sh"; then
+    printf 'FAIL: %s no está en build.sh\n' "${source_file:t}"
+    exit 1
+  fi
+done
+# BuildIcon.swift es un programa aparte.
+app_sources=(${app_sources:#*/BuildIcon.swift})
+sdk_dir="$(xcrun --show-sdk-path)"
+xcrun swiftc -typecheck -swift-version 5 -parse-as-library -target arm64-apple-macosx14.0 -sdk "$sdk_dir" \
+  -module-cache-path "$voice_test_dir/modules" $app_sources
+printf 'PASS la app de Mac compila entera\n'
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$voice_test_dir/modules" \
  "$project_dir/Sources/Strings.swift" "$project_dir/Sources/VoiceModels.swift" "${project_dir}/Sources/VoiceAudioFile.swift" "$project_dir/Sources/OpenAIVoiceClient.swift" \
  "$project_dir/Sources/VoiceKeychain.swift" "$project_dir/Sources/VoiceRecorder.swift" "$project_dir/Sources/Sender.swift" "$project_dir/Sources/PasteTiming.swift" "$project_dir/Sources/TalkKey.swift" \
@@ -43,3 +57,13 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$voice_test_
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$voice_test_dir/modules" \
  "$project_dir/Sources/Strings.swift" "$project_dir/Sources/Keys.swift" "$project_dir/Sources/Autopilot.swift" "$project_dir/Sources/Trading.swift" "$project_dir/Sources/DeskKey.swift" "$project_dir/Sources/Copilot.swift" "$project_dir/Sources/Recorder.swift" "$project_dir/Tests/RecorderChecks.swift" -o "$voice_test_dir/recorder-checks"
 "$voice_test_dir/recorder-checks"
+# Capturas del tutorial de Mac (primera y última página, en español e inglés), con datos en una carpeta temporal vacía.
+# Los PNG quedan en $voice_test_dir/tutorial. Sin sesión gráfica avisa y no falla.
+xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macosx14.0 -sdk "$sdk_dir" -module-cache-path "$voice_test_dir/modules" \
+ ${app_sources:#*/AgentDeskApp.swift} "$project_dir/Tests/OnboardingPreview.swift" \
+ -framework SwiftUI -framework AppKit -framework ServiceManagement -framework Speech -framework AVFoundation -framework Security -framework LocalAuthentication -framework IOKit -framework WebKit -framework CryptoKit -framework ScreenCaptureKit -framework CoreMedia \
+ -o "$voice_test_dir/onboarding-preview"
+tutorial_data="$(mktemp -d "$voice_test_dir/tutorial-data.XXXXXX")"
+for language in es en; do
+  AGENT_DECK_FOLDER="$tutorial_data" "$voice_test_dir/onboarding-preview" "$voice_test_dir/tutorial" -appLanguage $language
+done

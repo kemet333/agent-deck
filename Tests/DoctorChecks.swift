@@ -29,15 +29,54 @@ struct DoctorChecks {
         m.mic = .granted; m.micDevice = false
         check(Doctor.checks(m).first { $0.id == "mic" }?.level == .warn, "sin micrófono conectado: aviso")
 
-        // voz: sin clave y sin Pro es un fallo; con la de Apple no hace falta clave
+        // voz: sin clave y sin Pro se usa el dictado de Apple y manda su permiso; con la de Apple no hace falta clave
         var v = i; v.keyConfigured = false
-        check(Doctor.checks(v).first { $0.id == "voice" }?.level == .fail, "sin clave: fallo")
-        v.proVoice = true
+        var vc = Doctor.checks(v).first { $0.id == "voice" }
+        check(vc?.level == .ok && vc?.actions.map(\.fix) == [.voiceSettings], "sin clave, dictado permitido: bien, con añadir clave")
+        check(Doctor.problems(Doctor.checks(v)).isEmpty, "sin clave y con todos los permisos no hay problemas")
+        v.speech = .notAsked
+        vc = Doctor.checks(v).first { $0.id == "voice" }
+        check(vc?.level == .info && vc?.actions.map(\.fix) == [.voiceSettings], "sin clave, dictado sin preguntar: info, con añadir clave")
+        v.speech = .denied
+        vc = Doctor.checks(v).first { $0.id == "voice" }
+        check(vc?.level == .fail && vc?.actions.map(\.fix) == [.speech, .voiceSettings], "sin clave, dictado denegado: fallo, ajustes y añadir clave")
+        v.speech = .granted; v.proVoice = true
         check(Doctor.checks(v).first { $0.id == "voice" }?.level == .ok, "voz de Pro sin clave: bien")
         v.proVoice = false; v.appleEngine = true
         check(Doctor.checks(v).first { $0.id == "voice" }?.level == .ok, "motor de Apple sin clave: bien")
         v.speech = .denied
         check(Doctor.checks(v).first { $0.id == "voice" }?.actions.first?.fix == .speech, "Apple bloqueado → abrir ajustes")
+
+        // tutorial: el botón del micrófono según los permisos (micro, voz, lo que sale si la voz hace falta y si no)
+        let steps: [(Doctor.Perm, Doctor.Perm, Doctor.VoiceStep, Doctor.VoiceStep)] = [
+            (.granted, .granted, .ready, .ready),
+            (.granted, .notAsked, .ask, .ready),
+            (.granted, .denied, .openSpeech, .ready),
+            (.notAsked, .granted, .ask, .ask),
+            (.notAsked, .notAsked, .ask, .ask),
+            (.notAsked, .denied, .openSpeech, .ask),
+            (.denied, .granted, .openMicrophone, .openMicrophone),
+            (.denied, .notAsked, .openMicrophone, .openMicrophone),
+            (.denied, .denied, .openMicrophone, .openMicrophone),
+        ]
+        for (mic, speech, needed, notNeeded) in steps {
+            let with = Doctor.voiceStep(mic: mic, speech: speech, needsSpeech: true)
+            check(with == needed, "tutorial, voz necesaria, micro \(mic) y voz \(speech): \(with)")
+            let without = Doctor.voiceStep(mic: mic, speech: speech, needsSpeech: false)
+            check(without == notNeeded, "tutorial, voz no necesaria, micro \(mic) y voz \(speech): \(without)")
+        }
+        check(Doctor.needsSpeech(appleEngine: true, keyConfigured: true), "motor de Apple: hace falta el reconocimiento de voz")
+        check(Doctor.needsSpeech(appleEngine: true, keyConfigured: false), "motor de Apple sin clave: hace falta")
+        check(Doctor.needsSpeech(appleEngine: false, keyConfigured: false), "motor OpenAI sin clave: hace falta")
+        check(Doctor.voiceStep(mic: .granted, speech: .denied, needsSpeech: Doctor.needsSpeech(appleEngine: false, keyConfigured: true)) == .ready, "motor OpenAI con clave: el reconocimiento denegado no bloquea")
+        check(Doctor.blockedText(.ready) == nil && Doctor.blockedText(.ask) == nil, "sin bloqueo, el texto de siempre")
+        for step in [Doctor.VoiceStep.openMicrophone, .openSpeech] {
+            let text = Doctor.blockedText(step)
+            check(text != nil, "bloqueado tiene texto: \(step)")
+            for t in [text?.en ?? "", text?.es ?? ""] {
+                check(!t.isEmpty && t.count <= 60, "texto de bloqueo de 60 caracteres como mucho: \(t.count) «\(t)»")
+            }
+        }
 
         // Fn
         var f = i; f.fnReady = false
@@ -46,6 +85,26 @@ struct DoctorChecks {
         check(Doctor.checks(f).first { $0.id == "fn" }?.level == .info, "Fn apagado a propósito: solo info")
         f = i; f.lastFn = now.addingTimeInterval(-180)
         check(Doctor.checks(f).first { $0.id == "fn" }?.detail.contains("3 min") == true, "último uso de Fn")
+
+        // Fn sin escuchar con permiso: primero que vuelve sola, luego reiniciar y por último Accesibilidad
+        var deaf = i; deaf.fnReady = false
+        let withPerm = Doctor.checks(deaf).first { $0.id == "fn" }
+        let alone = withPerm?.detail.range(of: T.s("by itself", "Vuelve sola"))
+        let restart = withPerm?.detail.range(of: T.s("restart Agent Bar", "reinicia Agent Bar"))
+        let regrant = withPerm?.detail.range(of: T.s("Turn Accessibility off and on", "quita y vuelve a dar Accesibilidad"))
+        if let alone, let restart, let regrant {
+            check(alone.lowerBound < restart.lowerBound && restart.lowerBound < regrant.lowerBound, "Fn con permiso: vuelve sola, reiniciar, Accesibilidad, en ese orden")
+        } else {
+            check(false, "Fn con permiso: faltan consejos: \(withPerm?.detail ?? "")")
+        }
+        check(withPerm?.level == .fail && withPerm?.actions.map(\.fix) == [.accessibility], "Fn con permiso: fallo y abre Accesibilidad")
+
+        // sin permiso: dice que falta y que no hace falta reiniciar
+        deaf.accessibility = false
+        let noPerm = Doctor.checks(deaf).first { $0.id == "fn" }
+        check(noPerm?.detail.contains(T.s("permission is missing", "Falta el permiso")) == true, "Fn sin permiso: dice que falta")
+        check(noPerm?.detail.lowercased().contains(T.s("restart agent bar", "reinicia agent bar")) == false, "Fn sin permiso: no aconseja reiniciar")
+        check(noPerm?.level == .fail && noPerm?.actions.map(\.fix) == [.accessibility], "Fn sin permiso: fallo y abre Accesibilidad")
 
         // Claude Code: copia vieja manda sobre todo lo demás; sin Claude Code, nada que arreglar
         var c = i; c.hooksOld = true; c.hooksInstalled = false; c.alertsPaused = true

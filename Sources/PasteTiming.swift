@@ -15,4 +15,28 @@ enum PasteTiming {
         // lo leyó antes del ⌘V (un gestor de portapapeles): no sabemos cuándo pega el chat; margen amplio
         return tap.addingTimeInterval(max(settle, 3))
     }
+
+    // Los avisos de un pegado rápido que falla, (inglés, español): el hueco de la barra es de una línea (34 caracteres como mucho).
+    static let noPermission = (en: "Accessibility permission missing", es: "Falta permiso de Accesibilidad")
+    static let noClipboard = (en: "Not typed: clipboard failed", es: "No escrito: falló el portapapeles")
+    // Un dictado que no ha llegado al chat: queda copiado y la barra dice cómo recuperarlo.
+    static let undelivered = (en: "Not typed: paste it with ⌘V", es: "No escrito: pégalo con ⌘V")
+
+    /// Cómo acabó un pegado rápido (las teclas de la barra): si nadie lee el texto, no cuenta como hecho.
+    enum Outcome: Equatable {
+        case delivered, unread, notPressed
+        /// El aviso del fallo; nil si se entregó.
+        var notice: (en: String, es: String)? {
+            switch self {
+            case .delivered: return nil
+            case .unread: return (en: "Not typed: click in the chat", es: "No escrito: haz clic en el chat")
+            case .notPressed: return (en: "Not typed: ⌘V didn't work", es: "No escrito: no se pudo pulsar ⌘V")
+            }
+        }
+    }
+    /// - pressed: se pudo pulsar ⌘V · read: alguien pidió el texto.
+    static func outcome(pressed: Bool, read: Bool) -> Outcome {
+        guard pressed else { return .notPressed }
+        return read ? .delivered : .unread
+    }
 }

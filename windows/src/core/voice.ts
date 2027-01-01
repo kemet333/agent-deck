@@ -23,6 +23,8 @@ export const defaultVoicePrefs: VoicePrefs = {
 }
 
 export class VoiceError extends Error {}
+/** OpenAI ha respondido bien, pero sin texto: volver a mandar el mismo audio no sirve. */
+export class NoTextError extends VoiceError {}
 
 export function validKey(key: string): boolean {
   return /^sk-[A-Za-z0-9_-]{20,300}$/.test(key.trim())
@@ -76,8 +78,10 @@ export async function transcribe(audio: Uint8Array, mime: string, key: string, p
   if (p.keywords.length) form.append('prompt', p.keywords.slice(0, 50).join(', '))
   form.append('file', new Blob([audio as BlobPart], { type: mime || 'audio/webm' }), `recording.${ext}`)
   const j = await perform(f, 'https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${key.trim()}` }, body: form })
-  const text = typeof j?.text === 'string' ? j.text.trim() : ''
-  if (!text || text.length > 100_000) throw new VoiceError(T.s('No speech was recognised. Nothing was inserted.', 'No se ha reconocido voz. No se ha escrito nada.'))
+  const text = typeof j?.text === 'string' ? j.text.trim() : null
+  // sin el campo «text» (un portal de wifi, una respuesta cortada) no es OpenAI diciendo que no hay voz
+  if (text === null || text.length > 100_000) throw new VoiceError(T.s("The reply wasn't valid. If your wifi asks you to sign in, do that first.", 'La respuesta no es válida. Si tu wifi pide iniciar sesión, hazlo primero.'))
+  if (!text) throw new NoTextError(T.s('No speech was recognised. Nothing was inserted.', 'No se ha reconocido voz. No se ha escrito nada.'))
   return text
 }
 
@@ -109,6 +113,46 @@ export async function transform(text: string, key: string, p: VoicePrefs, tone: 
   const out = parts.filter((c: any) => c?.type === 'output_text' && typeof c.text === 'string').map((c: any) => c.text).join('\n').trim()
   if (!out || out.length > 100_000) throw new VoiceError(T.s('The text model returned no usable text.', 'El modelo no ha devuelto un texto válido.'))
   return out
+}
+
+/**
+ * «Probar clave», sin grabar nada (como testKey() en VoiceController.swift): mira el modelo de transcripción y, si va
+ * bien, hace una llamada mínima al de texto, que es la que dice si hay saldo. Nunca lanza, y el mensaje no lleva la
+ * clave ni el texto de error de OpenAI.
+ */
+export async function testKey(key: string, p: VoicePrefs, f: typeof fetch = fetch): Promise<{ ok: boolean; message: string }> {
+  const k = key.trim(), tm = p.transcriptionModel, xm = p.textModel
+  const fail = (en: string, es: string) => ({ ok: false, message: T.s(en, es) })
+  if (!k) return fail('No key saved yet.', 'Aún no hay ninguna clave guardada.')
+  // status -1: no ha habido respuesta
+  const call = async (url: string, init: RequestInit): Promise<{ status: number; code: string }> => {
+    let r: Response
+    try { r = await f(url, { ...init, signal: AbortSignal.timeout(20_000) }) }
+    catch { return { status: -1, code: '' } }
+    let j: any = {}
+    try { j = await r.json() } catch { /* cuerpo vacío */ }
+    return { status: r.status, code: `${j?.error?.code ?? ''} ${j?.error?.type ?? ''}` }
+  }
+  const ok = (status: number) => status >= 200 && status < 300
+  /** Los fallos que significan lo mismo en las dos llamadas. */
+  const problem = ({ status, code }: { status: number; code: string }) => {
+    if (status === -1) return fail("Couldn't reach OpenAI. Check your connection.", 'No se ha podido conectar con OpenAI. Revisa la conexión.')
+    if (status === 401) return fail('OpenAI says the key is wrong. Remove it and paste it again (it starts with sk-).', 'OpenAI dice que la clave no es correcta. Quítala y vuelve a pegarla (empieza por sk-).')
+    if (status === 429 && code.includes('quota')) return fail('The key is right but the account has no credit. Add credit at platform.openai.com → Billing.', 'La clave es correcta, pero la cuenta no tiene saldo. Añádelo en platform.openai.com → Billing.')
+    if (status === 429) return fail("OpenAI's rate limit was hit. Try again in a minute.", 'Has llegado al límite de OpenAI. Prueba otra vez en un minuto.')
+    return fail(`OpenAI answered with error ${status}.`, `OpenAI ha respondido con el error ${status}.`)
+  }
+  const headers = { Authorization: `Bearer ${k}` }
+  const a = await call(`https://api.openai.com/v1/models/${encodeURIComponent(tm)}`, { headers })
+  if (a.status === 403 || a.status === 404) return fail(`The key works, but has no access to ${tm}. Change the transcription model.`, `La clave vale, pero no tiene acceso a ${tm}. Cambia el modelo de transcripción.`)
+  if (!ok(a.status)) return problem(a)
+  const b = await call('https://api.openai.com/v1/responses', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: xm, input: 'ok', max_output_tokens: 16, store: false }),
+  })
+  if (b.status === 400 || b.status === 403 || b.status === 404) return fail(`The key works for ${tm}, but not for ${xm}. Change the text model.`, `La clave vale para ${tm}, pero no para ${xm}. Cambia el modelo de texto.`)
+  if (!ok(b.status)) return problem(b)
+  return { ok: true, message: T.s(`✓ Key works, with credit, for ${tm} and ${xm}.`, `✓ La clave funciona, con saldo, para ${tm} y ${xm}.`) }
 }
 
 /** «Envía» / «send» dicho al final: se quita y se pulsa Intro; «no lo envíes» / «don't send»: sin Intro. */

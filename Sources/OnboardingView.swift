@@ -11,15 +11,21 @@ struct OnboardingView: View {
     let connectClaude: () -> Void
     /// Modo trader (0.25): quien opera va directo a su configuración.
     var openTrader: (() -> Void)? = nil
+    /// Fundadores de Kemet Automate: lleva a donde se pega el código KEMET-.
+    var openPro: (() -> Void)? = nil
+    /// Cambiar de idioma desde la primera página ("en" o "es"); sin él no sale el selector.
+    var changeLanguage: ((String) -> Void)? = nil
     let finish: () -> Void
 
     @State var page = 0
     /// Solo para las capturas de prueba: sin desplazamiento (el renderizador de imágenes no lo pinta).
     var snapshot = false
     @State private var axOK = Sender.accessibilityGranted(prompt: false)
-    @State private var micOK = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-    @State private var speechOK = SFSpeechRecognizer.authorizationStatus() == .authorized
+    @State private var mic = Doctor.Perm(AVCaptureDevice.authorizationStatus(for: .audio))
+    @State private var speech = Doctor.Perm(SFSpeechRecognizer.authorizationStatus())
     @State private var claudeOK = ClaudeHooks.installed
+    /// Licencia de fundador vigente (solo lectura; se mira al abrir y cada segundo).
+    @State private var founderOK = false
     @State private var apiKey = ""
     /// Lo último enviado al abrir: si cambia, el paso «Pruébalo» se marca.
     @State private var sentAtStart = ""
@@ -47,13 +53,17 @@ struct OnboardingView: View {
             }
             .padding(.horizontal, 24).padding(.vertical, 14)
         }
-        .frame(width: 620, height: 560)
-        .onAppear { if !started { started = true; sentAtStart = store.lastSent } }
+        .frame(width: 620, height: 700)
+        .onAppear {
+            founderOK = License.shared.isPro && License.shared.founderUntil != nil
+            if !started { started = true; sentAtStart = store.lastSent }
+        }
         .onReceive(tick) { _ in
             axOK = Sender.accessibilityGranted(prompt: false)
-            micOK = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-            speechOK = SFSpeechRecognizer.authorizationStatus() == .authorized
+            mic = Doctor.Perm(AVCaptureDevice.authorizationStatus(for: .audio))
+            speech = Doctor.Perm(SFSpeechRecognizer.authorizationStatus())
             claudeOK = ClaudeHooks.installed
+            founderOK = License.shared.isPro && License.shared.founderUntil != nil
         }
     }
 
@@ -78,15 +88,38 @@ struct OnboardingView: View {
         step("bolt.fill", T.s("Ready in 60 seconds", "Lista en 60 segundos"),
              T.s("Agent Bar answers your AI agents for you: one key types «continue», «test it» or «fix it» in the chat in front and sends it, and fn lets you talk. Four steps, each ticks itself when it's done.",
                   "Agent Bar contesta a tus agentes de IA por ti: una tecla escribe «continúa», «pruébalo» o «arréglalo» en el chat de delante y lo envía, y con fn le hablas. Cuatro pasos; cada uno se marca solo al hacerlo.")) {
-            permissionRow(axOK, T.s("1 · Let it type", "1 · Déjale escribir"), T.s("Accessibility, so it can paste and press Enter in your chat.", "Accesibilidad, para pegar y pulsar Intro en tu chat."), T.s("Allow", "Permitir")) {
-                _ = Sender.accessibilityGranted(prompt: true)
-                if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
+            // más juntas que en las otras páginas: las seis filas se ven sin desplazarse
+            VStack(alignment: .leading, spacing: 6) {
+                permissionRow(axOK, T.s("1 · Let it type", "1 · Déjale escribir"), T.s("Accessibility, so it can paste and press Enter in your chat.", "Accesibilidad, para pegar y pulsar Intro en tu chat."), T.s("Allow", "Permitir")) {
+                    _ = Sender.accessibilityGranted(prompt: true)
+                    if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
+                }
+                voiceRow(T.s("2 · Let it hear you", "2 · Déjale oírte"), T.s("The microphone, for fn. You can skip it.", "El micrófono, para fn. Puedes saltártelo."))
+                permissionRow(store.lastSent != sentAtStart, T.s("3 · Try it", "3 · Pruébalo"), T.s("Click in any chat, hold fn and say «hello», or tap a key on the bar.", "Haz clic en cualquier chat, mantén fn y di «hola», o toca una tecla de la barra."), "") {}
+                permissionRow(claudeOK, T.s("4 · Claude Code (optional)", "4 · Claude Code (opcional)"), T.s("An alert when it's done, and its permissions from the bar.", "Un aviso cuando termina y sus permisos desde la barra."), T.s("Connect…", "Conectar…"), connectClaude)
+                if let openPro {
+                    permissionRow(founderOK, T.s("Kemet Automate founders", "Fundadores de Kemet Automate"), T.s("Paste your KEMET- code from kemet-capital.com/welcome to turn on a year of Pro.", "Pega tu código KEMET- de kemet-capital.com/welcome para activar un año de Pro."), T.s("Activate…", "Activar…"), openPro)
+                }
+                if let openTrader {
+                    permissionRow(false, T.s("Do you trade?", "¿Operas?"), T.s("Trader mode: your TradingView alerts with your size and a Brake on overtrading.", "Modo trader: tus alertas de TradingView con tu tamaño y un Freno contra el sobretrading."), T.s("Trader mode…", "Modo trader…"), openTrader)
+                }
             }
-            permissionRow(micOK, T.s("2 · Let it hear you", "2 · Déjale oírte"), T.s("The microphone, for fn. You can skip it.", "El micrófono, para fn. Puedes saltártelo."), T.s("Allow", "Permitir")) { voice.allowApple() }
-            permissionRow(store.lastSent != sentAtStart, T.s("3 · Try it", "3 · Pruébalo"), T.s("Click in any chat, hold fn and say «hello», or tap a key on the bar.", "Haz clic en cualquier chat, mantén fn y di «hola», o toca una tecla de la barra."), "") {}
-            permissionRow(claudeOK, T.s("4 · Claude Code (optional)", "4 · Claude Code (opcional)"), T.s("An alert when it's done, and its permissions from the bar.", "Un aviso cuando termina y sus permisos desde la barra."), T.s("Connect…", "Conectar…"), connectClaude)
-            if let openTrader {
-                permissionRow(false, T.s("Do you trade?", "¿Operas?"), T.s("Trader mode: your TradingView alerts with your size and a Brake on overtrading.", "Modo trader: tus alertas de TradingView con tu tamaño y un Freno contra el sobretrading."), T.s("Trader mode…", "Modo trader…"), openTrader)
+        }
+        // a la altura del icono y por encima de la página: no quita altura a las filas
+        .overlay(alignment: .topTrailing) { languagePicker }
+    }
+
+    /// El mismo cambio que Ajustes → General → Idioma, a la vista en la primera página.
+    @ViewBuilder private var languagePicker: some View {
+        if let changeLanguage {
+            VStack(alignment: .trailing, spacing: 3) {
+                Picker(T.s("Language", "Idioma"), selection: Binding(get: { T.es ? "es" : "en" }, set: { v in
+                    guard v != (T.es ? "es" : "en") else { return }
+                    changeLanguage(v)
+                })) { Text("English").tag("en"); Text("Español").tag("es") }
+                    .pickerStyle(.segmented).controlSize(.small).labelsHidden().fixedSize()
+                Text(T.s("Agent Bar restarts to switch.", "Agent Bar se reinicia para cambiarlo."))
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -100,8 +133,7 @@ struct OnboardingView: View {
                 _ = Sender.accessibilityGranted(prompt: true)
                 if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
             }
-            permissionRow(micOK && speechOK, T.s("Microphone and speech", "Micrófono y voz"), T.s("For talking with fn. Optional.", "Para hablar con fn. Opcional."),
-                          T.s("Allow", "Permitir")) { voice.allowApple() }
+            voiceRow(T.s("Microphone and speech", "Micrófono y voz"), T.s("For talking with fn. Optional.", "Para hablar con fn. Opcional."))
             Text(T.s("If Agent Bar doesn't appear in the Accessibility list, make sure it's in your Applications folder, then turn it on there. The ✓ turns green by itself.",
                      "Si Agent Bar no sale en la lista de Accesibilidad, comprueba que está en la carpeta Aplicaciones y actívala allí. El ✓ se pone verde solo."))
                 .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
@@ -192,6 +224,10 @@ struct OnboardingView: View {
             permissionRow(axOK, T.s("Accessibility", "Accesibilidad"), axOK ? T.s("Ready", "Listo") : T.s("Still needed: see the permissions page.", "Aún falta: mira la página de permisos."), T.s("Open settings", "Abrir ajustes")) {
                 if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
             }
+            if !founderOK {
+                Text(T.s("Kemet Automate founders: paste your code in Settings → Agent Bar Pro.", "Fundadores de Kemet Automate: el código se pega en Ajustes → Agent Bar Pro."))
+                    .font(.callout).foregroundStyle(.secondary).padding(.top, 6)
+            }
             Text(T.s("You can open this tutorial again from the menu → Tutorial. Questions or ideas: hello@workwithprompted.com",
                      "Puedes volver a abrir este tutorial desde el menú → Tutorial. Dudas o ideas: hello@workwithprompted.com"))
                 .font(.callout).foregroundStyle(.secondary).padding(.top, 6)
@@ -216,17 +252,43 @@ struct OnboardingView: View {
         }
     }
 
-    private func permissionRow(_ ok: Bool, _ name: String, _ why: String, _ action: String, _ run: @escaping () -> Void) -> some View {
+    /// La fila de la voz (páginas 0 y 1). Si macOS ya no va a preguntar, dice qué activar y abre esos ajustes.
+    private func voiceRow(_ name: String, _ why: String) -> some View {
+        let state = Doctor.voiceStep(mic: mic, speech: speech,
+                                     needsSpeech: Doctor.needsSpeech(appleEngine: voice.preferences.engine == .apple, keyConfigured: voice.keyConfigured))
+        let blocked = Doctor.blockedText(state)
+        return permissionRow(state == .ready, name, blocked.map { T.s($0.en, $0.es) } ?? why,
+                             blocked == nil ? T.s("Allow", "Permitir") : T.s("Open settings", "Abrir ajustes")) {
+            switch state {
+            case .ask: voice.allowApple()
+            case .openMicrophone: DoctorLive.openPrivacy("Privacy_Microphone")
+            case .openSpeech: DoctorLive.openPrivacy("Privacy_SpeechRecognition")
+            case .ready: break
+            }
+        }
+    }
+
+    private func permissionRow(_ ok: Bool,_ name: String, _ why: String, _ action: String, _ run: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             Image(systemName: ok ? "checkmark.circle.fill" : "circle.dashed").font(.system(size: 18)).foregroundStyle(ok ? .green : .secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).fontWeight(.semibold)
-                Text(why).font(.callout).foregroundStyle(.secondary)
+                Text(why).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             if !ok && !action.isEmpty { Button(action, action: run) }
         }
-        .padding(12)
+        .padding(.horizontal, 12).padding(.vertical, page == 0 ? 9 : 12)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
+    }
+}
+
+/// Lo que dice macOS de cada permiso; restringido cuenta como denegado (tampoco va a preguntar).
+private extension Doctor.Perm {
+    init(_ s: AVAuthorizationStatus) {
+        switch s { case .authorized: self = .granted; case .notDetermined: self = .notAsked; default: self = .denied }
+    }
+    init(_ s: SFSpeechRecognizerAuthorizationStatus) {
+        switch s { case .authorized: self = .granted; case .notDetermined: self = .notAsked; default: self = .denied }
     }
 }

@@ -76,13 +76,19 @@ enum Doctor {
         } else if i.proVoice {
             out.append(Check(id: "voice", title: T.s("Voice: included with Pro", "Voz: la incluida en Pro"), level: .ok))
         } else {
-            out.append(Check(id: "voice", title: T.s("Your OpenAI key is missing", "Falta tu clave de OpenAI"), detail: T.s("Voice uses your own key. Add it, or switch to Apple's voice in Voice.", "La voz usa tu propia clave. Añádela o cambia a la voz de Apple en Voz."), level: .fail, actions: [Action(fix: .voiceSettings, title: T.s("Add key", "Añadir clave"))]))
+            // sin clave, VoiceController.start usa el dictado de Apple: lo que manda es su permiso
+            let addKey = Action(fix: .voiceSettings, title: T.s("Add key", "Añadir clave"))
+            switch i.speech {
+            case .denied: out.append(Check(id: "voice", title: T.s("Apple dictation is blocked", "El dictado de Apple está bloqueado"), detail: T.s("Turn on Agent Bar in Privacy → Speech Recognition, or add an OpenAI key.", "Activa Agent Bar en Privacidad → Reconocimiento de voz, o añade una clave de OpenAI."), level: .fail, actions: [Action(fix: .speech, title: T.s("Open settings", "Abrir ajustes")), addKey]))
+            case .notAsked: out.append(Check(id: "voice", title: T.s("Apple dictation needs permission", "El dictado de Apple necesita permiso"), detail: T.s("macOS asks the first time you dictate.", "macOS lo pregunta la primera vez que dictas."), level: .info, actions: [addKey]))
+            case .granted: out.append(Check(id: "voice", title: T.s("Voice works with Apple dictation", "La voz funciona con el dictado de Apple"), detail: T.s("An OpenAI key is optional: cleaner text, and needed to edit a selection by voice.", "La clave de OpenAI es opcional: da un texto más limpio y hace falta para editar la selección con la voz."), level: .ok, actions: [addKey]))
+            }
         }
         // Fn
         if !i.fnEnabled {
             out.append(Check(id: "fn", title: T.s("\(i.keyName) is off", "\(i.keyName) está apagado"), detail: T.s("Turn it on in Voice. The Dictate button still works.", "Se enciende en Voz. El botón Dictar sigue funcionando."), level: .info, actions: [Action(fix: .voiceSettings, title: T.s("Voice", "Voz"))]))
         } else if !i.fnReady {
-            out.append(Check(id: "fn", title: T.s("\(i.keyName) isn't listening", "\(i.keyName) no escucha"), detail: i.accessibility ? T.s("Restart Agent Bar. If it keeps happening, turn Accessibility off and on again for Agent Bar.", "Reinicia Agent Bar. Si sigue pasando, quita y vuelve a dar Accesibilidad a Agent Bar.") : T.s("It needs Accessibility. Agent Bar retries every 3 seconds.", "Necesita Accesibilidad. Agent Bar lo reintenta cada 3 segundos."), level: .fail, actions: [Action(fix: .accessibility, title: T.s("Open settings", "Abrir ajustes"))]))
+            out.append(Check(id: "fn", title: T.s("\(i.keyName) isn't listening", "\(i.keyName) no escucha"), detail: i.accessibility ? T.s("It turns back on by itself in a few seconds. If it doesn't, restart Agent Bar. Still failing? Turn Accessibility off and on again for Agent Bar.", "Vuelve sola en unos segundos. Si sigue igual, reinicia Agent Bar. Si aún falla, quita y vuelve a dar Accesibilidad a Agent Bar.") : T.s("The Accessibility permission is missing. Once you allow it, the key starts working by itself, no restart needed.", "Falta el permiso de Accesibilidad. Al darlo, la tecla empieza a funcionar sola, sin reiniciar."), level: .fail, actions: [Action(fix: .accessibility, title: T.s("Open settings", "Abrir ajustes"))]))
         } else {
             out.append(Check(id: "fn", title: T.s("\(i.keyName) is listening", "\(i.keyName) escucha"), detail: i.lastFn.map { T.s("Last used ", "Último uso: ") + ago($0, now: i.now) } ?? T.s("Hold \(i.keyName) and speak.", "Mantén \(i.keyName) y habla."), level: .ok))
         }
@@ -139,6 +145,27 @@ enum Doctor {
     /// Lo que hay que arreglar, lo peor primero; el orden de la lista se mantiene entre los del mismo nivel.
     static func problems(_ c: [Check]) -> [Check] {
         c.enumerated().filter { $0.element.level >= .warn }.sorted { ($0.element.level, -$0.offset) > ($1.element.level, -$1.offset) }.map(\.element)
+    }
+
+    // MARK: permisos para hablar (tutorial)
+
+    /// Lo que toca hacer en la fila del micrófono. macOS solo pregunta una vez: lo denegado se activa en Ajustes.
+    enum VoiceStep: Equatable { case ready, ask, openMicrophone, openSpeech }
+    /// Sin clave de OpenAI o con el motor de Apple se dicta con Apple, que además pide Reconocimiento de voz.
+    static func needsSpeech(appleEngine: Bool, keyConfigured: Bool) -> Bool { appleEngine || !keyConfigured }
+    static func voiceStep(mic: Perm, speech: Perm, needsSpeech: Bool) -> VoiceStep {
+        if mic == .denied { return .openMicrophone }
+        if needsSpeech && speech == .denied { return .openSpeech }
+        if mic == .notAsked || (needsSpeech && speech == .notAsked) { return .ask }
+        return .ready
+    }
+    /// El texto de los estados bloqueados, en los dos idiomas. Como mucho 60 caracteres: la primera página no se desplaza.
+    static func blockedText(_ s: VoiceStep) -> (en: String, es: String)? {
+        switch s {
+        case .openMicrophone: return ("Blocked: turn on Agent Bar in Microphone, then come back.", "Bloqueado: activa Agent Bar en Micrófono y vuelve aquí.")
+        case .openSpeech: return ("Blocked: turn on Agent Bar in Speech Recognition.", "Bloqueado: activa Agent Bar en Reconocimiento de voz.")
+        case .ready, .ask: return nil
+        }
     }
 
     // MARK: voice.log

@@ -1,9 +1,11 @@
-import { ReactNode, useEffect, useMemo, useState } from 'react'
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowDown, ArrowUp, BadgeCheck, Bot, Info, Keyboard, Mic, Plus, Settings as Gear, Sparkles, Trash2, TrendingUp } from 'lucide-react'
+import { Check, MARKS } from '../core/doctor'
 import { setLanguage, T } from '../core/i18n'
 import { DeskKey, makeKey, defaults } from '../core/keys'
 import * as Tr from '../core/trading'
+import { welcomeSteps } from '../core/welcome'
 import { AppState, api } from './api'
 import { ICONS, KeyIcon } from './icons'
 import './settings.css'
@@ -23,19 +25,23 @@ function Num({ value, set, step = 1, min = 0, width = 90 }: { value: number; set
   return <input type="number" style={{ width }} value={value} step={step} min={min} onChange={e => { const v = Number(e.target.value); if (isFinite(v)) set(v) }} />
 }
 
+const busyText = () => T.s('Another program already uses this shortcut. Pick another one.', 'Otro programa ya usa este atajo. Elige otro.')
+
 // MARK: bienvenida
 
 function Welcome({ s, go }: { s: AppState; go: (p: Pane) => void }) {
-  const steps: [string, string, Pane][] = [
-    [T.s('Click in your chat, then a key', 'Haz clic en tu chat y luego en una tecla'), T.s(`The bar types into the window in front: Claude, ChatGPT, Cursor, a terminal. Keys 1–9 also work with ${s.settings.keyModifier.replace('Control', 'Ctrl')}+1…9.`, `La barra escribe en la ventana de delante: Claude, ChatGPT, Cursor, una terminal. Las teclas 1–9 también van con ${s.settings.keyModifier.replace('Control', 'Ctrl').replace('Shift', 'Mayús')}+1…9.`), 'keys'],
-    [T.s('Talk instead of typing', 'Habla en vez de escribir'), T.s('Hold Right Ctrl, speak and release. It uses your own OpenAI key.', 'Mantén Ctrl derecho, habla y suelta. Usa tu propia clave de OpenAI.'), 'voice'],
-    [T.s('Kemet Automate founders', 'Fundadores de Kemet Automate'), T.s('Paste your KEMET- code from kemet-capital.com/welcome to turn on a year of Pro.', 'Pega tu código KEMET- de kemet-capital.com/welcome para activar un año de Pro.'), 'pro'],
-    [T.s('Traders', 'Traders'), T.s('Trader keys for TradingView and Tradovate, the risk calculator, the Brake and the Kemet copilot.', 'Teclas de trader para TradingView y Tradovate, la calculadora por riesgo, el Freno y el copiloto de Kemet.'), 'trading'],
-  ]
+  const { holdKey, dictate, keyModifier } = s.settings
+  const steps = welcomeSteps({ hasOpenAIKey: s.hasOpenAIKey, holdKey, dictate, keyModifier, pro: s.license.pro, holdListening: s.holdListening, dictateBusy: s.busyShortcuts.includes('dictate') })
+  const language = s.settings.language
   return <>
-    <h1>{T.s('Welcome to Agent Bar', 'Bienvenido a Agent Bar')}</h1>
+    <div className="welcomehead">
+      <h1>{T.s('Welcome to Agent Bar', 'Bienvenido a Agent Bar')}</h1>
+      <div className="langs" role="group" aria-label="Language / Idioma">
+        {([['en', 'English'], ['es', 'Español']] as const).map(([id, name]) => <button key={id} lang={id} aria-pressed={language === id} onClick={() => { if (language !== id) void api.setSettings({ language: id }) }}>{name}</button>)}
+      </div>
+    </div>
     <p className="lead">{T.s('A bar of keys that types what you always type to your AI, and your voice when you would rather talk.', 'Una barra de teclas que escribe lo que siempre le escribes a tu IA, y tu voz cuando prefieres hablar.')}</p>
-    <div className="steps">{steps.map(([t, d, p], i) => <button key={p} className="step" onClick={() => go(p)}><em>{i + 1}</em><b>{t}</b><span>{d}</span></button>)}</div>
+    <div className="steps">{steps.map((x, i) => <button key={x.pane} className="step" onClick={() => go(x.pane)}><em>{x.done ? '✓' : i + 1}</em><b>{x.title}</b><span>{x.text}</span></button>)}</div>
   </>
 }
 
@@ -98,15 +104,28 @@ function Keys({ s }: { s: AppState }) {
 
 function Voice({ s }: { s: AppState }) {
   const [key, setKey] = useState(''), [msg, setMsg] = useState('')
+  const [testing, setTesting] = useState(false)
+  // si se quita la clave mientras se prueba, esa respuesta ya no cuenta
+  const run = useRef(0)
+  const test = async () => {
+    const n = ++run.current
+    setTesting(true); setMsg('')
+    const r = await api.testOpenAIKey()
+    if (n === run.current) { setMsg(r.message); setTesting(false) }
+  }
+  const remove = () => { run.current++; setTesting(false); setMsg(''); void api.setOpenAIKey(null) }
   const v = s.settings.voice
   const set = (p: Partial<typeof v>) => void api.setSettings({ voice: { ...v, ...p } })
   return <>
     <h1>{T.s('Voice', 'Voz')}</h1>
     <Section title={T.s('Dictation', 'Dictado')} footer={T.s('Audio stays in memory and goes only to OpenAI, with your own key, which is stored encrypted by Windows on this computer. Windows also has its own dictation with Win+H.', 'El audio se queda en memoria y solo va a OpenAI, con tu propia clave, que Windows guarda cifrada en este ordenador. Windows también tiene su dictado con Win+H.')}>
       <Row title={T.s('OpenAI key', 'Clave de OpenAI')} detail={s.hasOpenAIKey ? T.s('Saved on this computer', 'Guardada en este ordenador') : T.s('Needed to dictate', 'Hace falta para dictar')}>
-        {s.hasOpenAIKey ? <button onClick={() => void api.setOpenAIKey(null)}>{T.s('Remove', 'Quitar')}</button>
+        {s.hasOpenAIKey ? <>
+            <button disabled={testing} onClick={() => void test()}>{testing ? T.s('Testing…', 'Probando…') : T.s('Test key', 'Probar clave')}</button>
+            <button onClick={remove}>{T.s('Remove', 'Quitar')}</button></>
           : <><input type="password" placeholder="sk-…" value={key} onChange={e => setKey(e.target.value)} style={{ width: 220 }} />
-            <button className="primary" onClick={async () => { const r = await api.setOpenAIKey(key); setMsg(r.message); if (r.ok) setKey('') }}>{T.s('Save', 'Guardar')}</button></>}
+            <button className="primary" onClick={async () => { const r = await api.setOpenAIKey(key); setMsg(r.message); if (r.ok) setKey('') }}>{T.s('Save', 'Guardar')}</button>
+            <button onClick={() => void api.openURL('https://platform.openai.com/api-keys')}>{T.s('Create a key', 'Crear una clave')}</button></>}
       </Row>
       {msg && <p className="msg">{msg}</p>}
       <Row title={T.s('Hold to talk', 'Mantener para hablar')} detail={T.s('Hold, speak, release: it types where your cursor was', 'Mantén, habla y suelta: escribe donde estaba el cursor')}>
@@ -114,7 +133,11 @@ function Voice({ s }: { s: AppState }) {
           <option value="RightControl">{T.s('Right Ctrl', 'Ctrl derecho')}</option><option value="RightAlt">{T.s('Right Alt (not AltGr layouts)', 'Alt derecho (no con AltGr)')}</option><option value="off">{T.s('Off', 'Apagado')}</option>
         </select>
       </Row>
-      <Row title={T.s('Start / stop', 'Empezar / parar')} detail={T.s('Hands-free; Esc cancels', 'Manos libres; Esc cancela')}><Accel value={s.settings.dictate} set={a => void api.setSettings({ dictate: a })} /></Row>
+      <Row title={T.s('Start / stop', 'Empezar / parar')} detail={s.busyShortcuts.includes('dictate') ? busyText() : T.s('Hands-free; Esc cancels', 'Manos libres; Esc cancela')}><Accel value={s.settings.dictate} set={a => void api.setSettings({ dictate: a })} /></Row>
+      <Row title={T.s('Last dictation', 'Lo último dictado')} detail={T.s('Kept only until you quit Agent Bar', 'Se guarda solo hasta cerrar Agent Bar')}>
+        <button disabled={!s.hasLastDictation} onClick={() => void api.copyLastDictation()}>{T.s('Copy', 'Copiar')}</button></Row>
+      {s.hasRecording && <Row title={T.s('Saved recording', 'Grabación guardada')} detail={T.s('The text is copied, not pasted. The recording is deleted when you quit Agent Bar', 'El texto se copia, no se pega. La grabación se borra al cerrar Agent Bar')}>
+        <button disabled={s.voiceState !== 'idle'} onClick={() => void api.retryDictation()}>{T.s('Retry', 'Reintentar')}</button></Row>}
       <Row title={T.s('Press Enter after dictating', 'Pulsar Intro al terminar')} detail={T.s('Say «don\'t send» at the end to skip it once', 'Di «no lo envíes» al final para no enviarlo esa vez')}><Toggle on={v.autoEnter} set={x => set({ autoEnter: x })} /></Row>
       <Row title={T.s('Style', 'Estilo')}><select value={v.tone} onChange={e => set({ tone: e.target.value as any })}>
         {(['clean', 'verbatim', 'formal', 'casual', 'prompt'] as const).map(t => <option key={t} value={t}>{{ clean: T.s('Clean', 'Limpio'), verbatim: T.s('Verbatim', 'Literal'), formal: 'Formal', casual: T.s('Casual', 'Informal'), prompt: T.s('Prompt for an AI', 'Prompt para una IA') }[t]}</option>)}</select></Row>
@@ -237,6 +260,9 @@ function Pro({ s }: { s: AppState }) {
 function General({ s }: { s: AppState }) {
   const [login, setLogin] = useState(false)
   useEffect(() => { void api.loginGet().then(setLogin) }, [])
+  const busy = (id: string) => s.busyShortcuts.includes(id) ? busyText() : undefined
+  const mod = s.settings.keyModifier.replace('Control', 'Ctrl')
+  const busyKeys = s.busyShortcuts.filter(id => /^[1-9]$/.test(id)).map(n => `${mod}+${n}`)
   return <>
     <h1>{T.s('General', 'General')}</h1>
     <Section title={T.s('Agent Bar', 'Agent Bar')}>
@@ -244,12 +270,28 @@ function General({ s }: { s: AppState }) {
       <Row title={T.s('Open at login', 'Abrir al iniciar sesión')}><Toggle on={login} set={v => void api.loginSet(v).then(setLogin)} /></Row>
     </Section>
     <Section title={T.s('Shortcuts', 'Atajos')} footer={T.s('Ctrl+Alt+number is AltGr+number on many keyboards (@, #, |), so keys use Ctrl+Shift by default.', 'Ctrl+Alt+número es AltGr+número en muchos teclados (@, #, |): por eso las teclas usan Ctrl+Mayús por defecto.')}>
-      <Row title={T.s('Keys 1–9', 'Teclas 1–9')}><select value={s.settings.keyModifier} onChange={e => void api.setSettings({ keyModifier: e.target.value })}>
+      <Row title={T.s('Keys 1–9', 'Teclas 1–9')} detail={busyKeys.length ? `${busyKeys.join(', ')}: ${busyText()}` : undefined}><select value={s.settings.keyModifier} onChange={e => void api.setSettings({ keyModifier: e.target.value })}>
         {['Control+Shift', 'Control+Alt', 'Alt+Shift', 'Control+Alt+Shift'].map(m => <option key={m} value={m}>{m.replace('Control', 'Ctrl')}+1…9</option>)}</select></Row>
-      <Row title={T.s('Show or hide the bar', 'Mostrar u ocultar la barra')}><Accel value={s.settings.toggleBar} set={a => void api.setSettings({ toggleBar: a })} /></Row>
-      <Row title={T.s('Agents board', 'Tablero de agentes')}><Accel value={s.settings.board} set={a => void api.setSettings({ board: a })} /></Row>
+      <Row title={T.s('Show or hide the bar', 'Mostrar u ocultar la barra')} detail={busy('toggleBar')}><Accel value={s.settings.toggleBar} set={a => void api.setSettings({ toggleBar: a })} /></Row>
+      <Row title={T.s('Agents board', 'Tablero de agentes')} detail={busy('board')}><Accel value={s.settings.board} set={a => void api.setSettings({ board: a })} /></Row>
     </Section>
   </>
+}
+
+function Diagnostics() {
+  const [checks, setChecks] = useState<Check[]>([]), [msg, setMsg] = useState('')
+  const read = () => { setMsg(''); void api.doctor().then(setChecks) }
+  useEffect(read, [])
+  const copy = () => void api.copyDoctorReport().then(() => setMsg(T.s('Report copied.', 'Informe copiado.')), () => setMsg(T.s("Couldn't copy the report.", 'No se ha podido copiar el informe.')))
+  // «Acerca de» es este mismo panel: subir hasta la fila de actualizar
+  const open = (pane: string) => { document.querySelector('main')?.scrollTo(0, 0); void api.openSettings(pane) }
+  return <Section title={T.s('Diagnostics', 'Diagnóstico')} footer={T.s('The report has the version, Windows, the date and these checks. Nothing is sent.', 'El informe lleva la versión, Windows, la fecha y estas comprobaciones. No se envía nada.')}>
+    {checks.map(c => <Row key={c.id} title={`${MARKS[c.level]} ${c.title}`} detail={c.detail}>{c.pane && <button onClick={() => open(c.pane!)}>{T.s('Open', 'Abrir')}</button>}</Row>)}
+    <Row title={T.s('Report', 'Informe')} detail={msg || undefined}>
+      <button onClick={read}>{T.s('Check again', 'Volver a comprobar')}</button>
+      <button className="primary" onClick={copy}>{T.s('Copy report', 'Copiar informe')}</button>
+    </Row>
+  </Section>
 }
 
 function About({ s }: { s: AppState }) {
@@ -264,6 +306,7 @@ function About({ s }: { s: AppState }) {
       {s.update && <Row title={T.s('What’s new', 'Novedades')}><button onClick={() => void api.openURL(s.update!.url)}>{T.s('Open', 'Abrir')}</button></Row>}
       <Row title="getagentbar.com"><button onClick={() => void api.openURL('https://getagentbar.com')}>{T.s('Open', 'Abrir')}</button></Row>
     </Section>
+    <Diagnostics />
     <Section title={T.s('Still Mac-only', 'Todavía solo en el Mac')}>
       <ul className="missing">
         <li>{T.s('Order by risk in the TradingView ticket ({order buy}), voice orders and armed orders: they read TradingView through macOS Accessibility.', 'La orden por riesgo en el ticket de TradingView ({orden compra}), las órdenes por voz y las armadas: leen TradingView por la Accesibilidad de macOS.')}</li>

@@ -1,3 +1,4 @@
+import type { Check } from '../core/doctor'
 import type { DeskKey } from '../core/keys'
 import type { Settings } from '../main/store'
 
@@ -10,7 +11,15 @@ export interface AppState {
   updateStatus: string
   updating: boolean
   settings: Settings
+  /** Atajos que no se han podido registrar: '1'…'9', 'toggleBar', 'dictate', 'board'. */
+  busyShortcuts: string[]
+  /** La tecla de mantener para hablar está escuchando. */
+  holdListening: boolean
   hasOpenAIKey: boolean
+  /** Hay un dictado que copiar (el texto se queda en el proceso principal). */
+  hasLastDictation: boolean
+  /** Hay una grabación que no se pudo transcribir (el audio se queda en el proceso principal). */
+  hasRecording: boolean
   license: { pro: boolean; email: string; founderUntil: string | null; kind: 'founder' | 'pro' | null }
   copilot: { connected: boolean; problem: string | null; markets: string[]; symbol: string | null; price?: number | null }
   guard: { count: number; closed: boolean; reopens: string } | null
@@ -41,7 +50,12 @@ export interface AgentBarAPI {
   loginGet(): Promise<boolean>
   loginSet(on: boolean): Promise<boolean>
   setOpenAIKey(key: string | null): Promise<{ ok: boolean; message: string }>
+  testOpenAIKey(): Promise<{ ok: boolean; message: string }>
   toggleDictation(): Promise<void>
+  copyLastDictation(): Promise<void>
+  retryDictation(): Promise<void>
+  doctor(): Promise<Check[]>
+  copyDoctorReport(): Promise<void>
   sendAudio(audio: Uint8Array, mime: string, peakDb: number): void
   voiceFailed(reason: string): void
   activateLicense(code: string): Promise<string>

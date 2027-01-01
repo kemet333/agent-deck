@@ -20,15 +20,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var panel: FloatingPanel!
     var status: NSStatusItem!
     var monitor: Any?
+    var shortcutGate = ShortcutGate(granted: false)
     var voiceHotkeys: VoiceHotkeys?
     var voiceWindow: NSWindow?
     var tutorialWindow: NSWindow?
+    /// Reiniciando desde el tutorial para cambiar de idioma: que cerrar su ventana no lo dé por visto.
+    var switchingLanguage = false
     var traderWindow: NSWindow?
     var proWindow: NSWindow?
     var flowWindow: NSWindow?
     var dashWindow: NSWindow?
     var board: BoardWindowController?
     var styleSync: AnyCancellable?
+    var warnedAboutKeys = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -50,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let b = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
             MainActor.assumeIsolated { self?.store.noteActivated(b) }
         }
+        shortcutGate = ShortcutGate(granted: Sender.accessibilityGranted(prompt: false))
         installHotkeys()
         // modo trader (0.25): si estaba encendido, las alertas de TradingView se vuelven a mirar desde el arranque
         store.watchAlerts()
@@ -73,18 +78,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DoctorLive.fnReady = { [weak self] in self?.voiceHotkeys?.hasTap ?? false }
         // si la vez anterior se cerró de golpe, se dice una vez (Ajustes → Diagnóstico para enviar el informe, o no)
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in DoctorLive.checkCrashOnLaunch { self?.store.flashNote($0, for: 7) } }
-        // sin Accesibilidad todavía, el tap de Fn no se crea: se reintenta hasta que se dé el permiso, sin reabrir la app
+        // Accesibilidad se puede dar, quitar y volver a dar con la app abierta: se mira siempre, y la tecla y los atajos vuelven solos
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self, let hk = self.voiceHotkeys else { t.invalidate(); return }
-                if hk.hasTap { t.invalidate(); return }
-                if Sender.accessibilityGranted(prompt: false) { hk.install() }
+                let granted = Sender.accessibilityGranted(prompt: false), hadTap = hk.tapExists
+                let action = TalkKeyWatch.action(granted: granted, keyOn: self.store.voice.preferences.fnEnabled, hasTap: hadTap, tapActive: hk.hasTap, voiceBusy: self.store.voice.active)
+                let back = self.shortcutGate.update(granted: granted)
+                // un tap inactivo con permiso: se quitó y se dio entre dos vueltas, y los atajos ⌃⌥ también pueden haberse quedado sordos
+                if back || (action == .install && hadTap) { self.installHotkeys() }
+                switch action {
+                case .install: hk.install()
+                case .retire: hk.retire()
+                case .nothing: break
+                }
             }
         }
         store.voice.showWorkspace = { [weak self] in self?.openVoice() }
         store.voice.showDeck = { [weak self] in guard let self else{return};self.voiceWindow?.orderOut(nil);self.store.collapsed=false;self.panel.orderFrontRegardless() }
         store.voice.onShortcutsChanged = { [weak self] in if self?.store.voice.active == true{self?.store.voice.cancel()};self?.voiceHotkeys?.install() }
         _ = Sender.accessibilityGranted(prompt: true)
+        // en la siguiente vuelta, con la app ya arrancada (no con DispatchQueue: el diálogo dejaría parada la cola principal)
+        perform(#selector(warnAboutKeys), with: nil, afterDelay: 0)
+    }
+
+    /// Teclas dañadas o que no se han podido leer: se dice una vez por arranque, en un diálogo (en la barra saldría cortado).
+    @objc func warnAboutKeys() {
+        guard !warnedAboutKeys, let warning = KeysFile.warning(store.keysState) else { return }
+        warnedAboutKeys = true
+        NSApp.activate(ignoringOtherApps: true)
+        let a = NSAlert()
+        a.messageText = warning.title
+        a.informativeText = warning.text
+        a.addButton(withTitle: "OK")
+        a.runModal()
     }
 
     // MARK: URL scheme: agentdeck://toggle · settings?pane=doctor · dictate · press?n=3 · send?text=hola · show · style?name=glass
@@ -268,16 +295,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func openTutorial() {
         if tutorialWindow == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 700), styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.title = T.s("Welcome to Agent Bar", "Bienvenido a Agent Bar"); w.isReleasedWhenClosed = false
             w.contentView = NSHostingView(rootView: OnboardingView(store: store, voice: store.voice,
                 connectClaude: { [weak self] in self?.connectClaude() },
                 openTrader: { [weak self] in UserDefaults.standard.set(true, forKey: "tutorialDone"); self?.tutorialWindow?.close(); self?.openTrader() },
-                finish: { [weak self] in UserDefaults.standard.set(true, forKey: "tutorialDone"); self?.tutorialWindow?.close(); self?.store.collapsed = false; self?.panel.orderFrontRegardless() }))
+                openPro: { [weak self] in self?.showDashboard(pane: .pro) },
+                changeLanguage: { [weak self] language in self?.changeTutorialLanguage(language) },
+                finish:{ [weak self] in UserDefaults.standard.set(true, forKey: "tutorialDone"); self?.tutorialWindow?.close(); self?.store.collapsed = false; self?.panel.orderFrontRegardless() }))
             w.center(); tutorialWindow = w
-            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in UserDefaults.standard.set(true, forKey: "tutorialDone") }
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if self?.switchingLanguage != true { UserDefaults.standard.set(true, forKey: "tutorialDone") }
+                }
+            }
         }
         tutorialWindow?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+    }
+    /// El selector de la primera página del tutorial: guarda el idioma y reinicia. El tutorial queda sin ver, aunque se
+    /// hubiera abierto desde Ajustes, para que vuelva a abrirse ya en ese idioma.
+    func changeTutorialLanguage(_ language: String) {
+        switchingLanguage = true
+        UserDefaults.standard.set(language, forKey: T.languageKey)
+        UserDefaults.standard.set(false, forKey: "tutorialDone")
+        relaunch()
+    }
+    /// Abre otra copia de esta app cuando esta ya se ha cerrado, para cambiar de idioma.
+    func relaunch() {
+        let path = Bundle.main.bundleURL.path
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "sleep 0.6; /usr/bin/open \"$0\"", path]
+        try? p.run(); NSApp.terminate(nil)
     }
     /// Modo trader (0.25): Agent Bar listo para operar en dos minutos.
     @objc func openTrader() {
@@ -338,13 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 toggleBar: { [weak self] in self?.togglePanel() },
                 moveToApplications: { [weak self] in UserDefaults.standard.set(false, forKey: "neverMoveToApplications"); _ = self?.offerMoveToApplications() },
                 quit: { [weak self] in self?.quit() },
-                relaunch: {
-                    // abre otra copia de esta app cuando esta ya se ha cerrado, para cambiar de idioma
-                    let path = Bundle.main.bundleURL.path
-                    let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
-                    p.arguments = ["-c", "sleep 0.6; /usr/bin/open \"$0\"", path]
-                    try? p.run(); NSApp.terminate(nil)
-                })
+                relaunch: { [weak self] in self?.relaunch() })
             dashWindow = makeDashboardWindow(root: DashboardView(store: store, voice: store.voice, actions: actions, pane: pane ?? .general))
         }
         dashWindow?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
@@ -370,6 +412,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let answer = a.runModal()
         if a.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: "neverMoveToApplications") }
         guard answer == .alertFirstButtonReturn else { return false }
+        warnAboutKeys() // antes de reabrirse: la copia de Aplicaciones ya leerá las teclas arregladas y no avisaría
         let dest = URL(fileURLWithPath: "/Applications").appendingPathComponent(here.lastPathComponent)
         let fm = FileManager.default
         do {
@@ -462,6 +505,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: atajos globales ⌃⌥1…9, ⌃⌥D y ⌃⌥A
 
     func installHotkeys() {
+        if let monitor { NSEvent.removeMonitor(monitor) } // uno solo: si no, cada pulsación se ejecutaría dos veces
         monitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let mods=event.modifierFlags.intersection([.control,.option,.command,.shift]), code=event.keyCode, chars=event.charactersIgnoringModifiers
             Task { @MainActor [weak self] in

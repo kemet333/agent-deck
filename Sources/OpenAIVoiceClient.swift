@@ -2,6 +2,8 @@ import Foundation
 
 struct VoiceServiceError: LocalizedError {
     let message: String
+    /// OpenAI respondió bien, pero sin texto reconocido: repetir la misma grabación no serviría de nada.
+    var noSpeech = false
     var errorDescription: String? { message }
     /// El último motivo que dio OpenAI, solo para voice.log.
     nonisolated(unsafe) static var lastDetail = ""
@@ -73,7 +75,7 @@ final class OpenAIVoiceClient: NSObject, URLSessionTaskDelegate, @unchecked Send
         request.httpMethod = "POST"; request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type"); request.httpBody = body
         let object = try await perform(request)
-        guard let text = object["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= 100_000 else { throw VoiceServiceError(message: T.s("No speech was recognised. Nothing was inserted.", "No se ha reconocido voz. No se ha escrito nada.")) }
+        guard let text = object["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= 100_000 else { throw VoiceServiceError(message: T.s("No speech was recognised. Nothing was inserted.", "No se ha reconocido voz. No se ha escrito nada."), noSpeech: true) }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     /// Esfuerzos de razonamiento por probar, del más rápido al más lento; vacío = no mandar ninguno.

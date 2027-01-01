@@ -75,6 +75,8 @@ final class VoiceController: ObservableObject {
     }
     var onShortcutsChanged: (()->Void)?
     var onDelivered: ((String)->Void)?
+    /// El dictado no ha entrado en el chat: ya está copiado, falta decirlo.
+    var onUndelivered: ((String)->Void)?
     /// «Dile al de Kemet que siga» y «permítelo»: si va a un agente que espera en la barra, se le manda a él y no se escribe.
     var routeToAgent: ((String)->Bool)?
     /// Desde que se suelta Fn hasta que el texto entra en el chat, y si fue con el tiempo real: «Listo en 0,4 s».
@@ -94,8 +96,10 @@ final class VoiceController: ObservableObject {
     }
     /// Transcribir mientras hablas: conexión en tiempo real con OpenAI, en paralelo a la grabación normal (red de seguridad).
     private let live = RealtimeTranscriber()
+    /// Solo con la grabadora real: con una falsa (pruebas) no se abre el micro ni la conexión.
+    var usesLiveTranscriber: Bool { usesQuickSend && recorder is VoiceRecorder }
     private func startLive() {
-        guard usesQuickSend, preferences.streaming, preferences.engine == .openAI, !live.running else { return }
+        guard usesLiveTranscriber, preferences.streaming, preferences.engine == .openAI, !live.running else { return }
         let k = key(); guard !k.isEmpty else { return }
         live.onPartial = { [weak self] t in guard let self, self.preferences.showLiveText, self.phase == .listening || self.prewarmed else { return }; self.partial = t }
         if !live.start(key: k, model: preferences.liveModel, languages: preferences.spokenLanguages, keywords: preferences.keywords) { log("tiempo real no arrancó: " + live.startProblem) }
@@ -114,6 +118,7 @@ final class VoiceController: ObservableObject {
     var canInsertOriginal:Bool{target != nil && sessionID != nil}
     private let captureTarget:(Bool)throws->TextTarget
     private let deliverText:VoiceDelivery
+    private let copyText:@MainActor (String)->Void
     private let storage: VoiceStorage
     private let client: OpenAIVoiceClient
     private let recorder: any VoiceRecording
@@ -159,9 +164,20 @@ final class VoiceController: ObservableObject {
     private var purpose: VoicePurpose = .dictation
     private var snapshot = VoicePreferences()
     private var recordedID: UUID?
+    /// La grabación del último fallo al transcribir, para reintentarla desde la ventana de Voz. Solo en memoria: nunca va a
+    /// disco ni a voice.log, y se pierde al cerrar la app.
+    private struct SavedRecording { let audio: Data; let filename: String; let source: String }
+    @Published private var saved: SavedRecording?
+    var hasSavedRecording: Bool { saved != nil }
+    /// Lo que está en marcha es el reintento de la grabación guardada: se borra solo cuando su texto queda listo.
+    private var retryingSaved = false
+    /// Lo que dura el aviso de un fallo antes de volver a reposo.
+    private let failureReset: TimeInterval
+    /// Hay algo de esta sesión que reintentar: un texto ya transcrito o el audio de una edición.
+    private var canRetrySession: Bool { sessionID != nil && (audio != nil || !raw.isEmpty) }
     var working: Bool { [.permission,.transcribing,.cleaning,.inserting].contains(phase) }
     var active: Bool { working || phase == .listening }
-    var canRetry: Bool { !active && sessionID != nil && (audio != nil || !raw.isEmpty) }
+    var canRetry: Bool { !active && (saved != nil || canRetrySession) }
     var label: String {
         switch phase {
         case .permission: return T.s("Microphone permission…","Permiso de micrófono…")
@@ -174,7 +190,9 @@ final class VoiceController: ObservableObject {
         case .idle: return T.s("Dictate","Dictar")
         }
     }
-    init(storage:VoiceStorage,client:OpenAIVoiceClient=OpenAIVoiceClient(),recorder:(any VoiceRecording)?=nil,keyProvider:(()->String)?=nil,microphonePermission:(() async ->Bool)?=nil,captureTarget:((Bool)throws->TextTarget)?=nil,deliverText:VoiceDelivery?=nil,saveCredential:((String)throws->Void)?=nil,removeCredential:(()throws->Void)?=nil,frontApp:(()->(name:String,bundle:String?))?=nil) {
+    init(storage:VoiceStorage,client:OpenAIVoiceClient=OpenAIVoiceClient(),recorder:(any VoiceRecording)?=nil,keyProvider:(()->String)?=nil,microphonePermission:(() async ->Bool)?=nil,captureTarget:((Bool)throws->TextTarget)?=nil,deliverText:VoiceDelivery?=nil,saveCredential:((String)throws->Void)?=nil,removeCredential:(()throws->Void)?=nil,frontApp:(()->(name:String,bundle:String?))?=nil,failureReset:TimeInterval=6,copyText:(@MainActor (String)->Void)?=nil) {
+        self.failureReset=failureReset
+        self.copyText=copyText ?? Sender.copy
         self.frontApp=frontApp ?? {let app=NSWorkspace.shared.frontmostApplication;return(app?.localizedName ?? "App",app?.bundleIdentifier)}
         self.saveCredential=saveCredential ?? VoiceKeychain.save;self.removeCredential=removeCredential ?? VoiceKeychain.remove
         self.captureTarget=captureTarget ?? {try Sender.capture(selection:$0)}
@@ -264,7 +282,7 @@ final class VoiceController: ObservableObject {
         // Apple sin clave de OpenAI: se escribe tal cual (limpiar necesitaría la clave), salvo un tono puesto a propósito para esa app
         if !command && key().isEmpty && snapshot.engine == .apple && snapshot.appTones[capturedBundle ?? ""] == nil { snapshot.tone = .verbatim }
         if snapshot.engine == .openAI || command || snapshot.tone(for:capturedBundle) != .verbatim { guard !key().isEmpty else{fail(VoiceServiceError.missingKey.localizedDescription);showWorkspace?();return} }
-        source=target?.app ?? app.name;filename="recording.m4a";audio=nil;raw="";partial="";message="";recordedID=nil
+        source=target?.app ?? app.name;filename="recording.m4a";audio=nil;raw="";partial="";message="";recordedID=nil;retryingSaved=false
         let id=UUID();sessionID=id;phase = .permission
         operation=Task{[weak self] in
             guard let self else{return}
@@ -351,8 +369,9 @@ final class VoiceController: ObservableObject {
         }
         if tail > 0 { DispatchQueue.main.asyncAfter(deadline:.now()+tail, execute:finish) } else { finish() }
     }
+    /// No toca la grabación guardada de un fallo: esa solo la borran «Borrar grabación», un reintento correcto o cerrar la app.
     func cancel() {
-        prewarmed=false;live.cancel()
+        prewarmed=false;live.cancel();retryingSaved=false
         sessionID=nil;operation?.cancel();operation=nil;recorder.cancel();apple?.cancel();apple=nil;audio=nil;raw="";draft="";partial="";level=0;target=nil;phase = .idle;message="";recordedID=nil
     }
     private func transcribe(id:UUID) {
@@ -360,8 +379,24 @@ final class VoiceController: ObservableObject {
         phase = .transcribing
         operation=Task{[weak self] in
             guard let self else{return}
-            do{let text=try await self.client.transcribe(audio:audio,filename:self.filename,key:self.key(),preferences:self.snapshot);guard self.sessionID==id,!Task.isCancelled else{return};self.process(text,id:id)}catch is CancellationError{}catch{guard self.sessionID==id else{return};self.fail(error.localizedDescription)}
+            do{let text=try await self.client.transcribe(audio:audio,filename:self.filename,key:self.key(),preferences:self.snapshot);guard self.sessionID==id,!Task.isCancelled else{return};self.process(text,id:id)}catch is CancellationError{}catch{guard self.sessionID==id else{return};self.transcriptionFailed(error,recording:audio)}
         }
+    }
+    /// Aparta la grabación para reintentarla y deja libre `audio`, así la tecla de hablar sirve enseguida.
+    /// La edición de una selección no se aparta: sin su texto seleccionado no tendría sentido.
+    private func transcriptionFailed(_ error:Error,recording:Data) {
+        guard purpose != .command else{fail(error.localizedDescription);return}
+        audio=nil
+        let noSpeech = (error as? VoiceServiceError)?.noSpeech == true
+        // si ya era la guardada, sigue en su hueco
+        if !retryingSaved {
+            if noSpeech { fail(error.localizedDescription);return }
+            saved=SavedRecording(audio:recording,filename:filename,source:source)
+        } else if noSpeech {
+            // reintentar otra vez no serviría: no se invita a hacerlo
+            fail(T.s("No speech was recognised in the saved recording. If you don't need it, delete it in the Voice window.","No se ha reconocido voz en la grabación guardada. Si no la necesitas, bórrala en la ventana de Voz."));return
+        }
+        fail(error.localizedDescription,recordingSaved:true)
     }
     private func process(_ spoken:String,id:UUID) {
         // órdenes dichas al final: «… y envía», «… no lo envíes», «cancela», «nueva línea», «hazlo más corto», «en inglés»
@@ -374,7 +409,8 @@ final class VoiceController: ObservableObject {
             guard !text.isEmpty else { cancel();fail(T.s("Nothing to send.","No hay nada que enviar."));return }
             if routeToAgent?(text) == true { log("orden: a un agente");cancel();return }
         }
-        raw=text;partial="";draft=purpose == .command ? target?.selectedText ?? "":text
+        // con el texto ya transcrito el audio sobra: la limpieza se reintenta desde `raw` y la tecla de hablar queda libre
+        raw=text;audio=nil;partial="";draft=purpose == .command ? target?.selectedText ?? "":text
         var tone=snapshot.tone(for:capturedBundle)
         if spokenRewrite != nil && tone == .verbatim { tone = .clean }
         // Voz → prompt: en un chat de IA, lo que pasa de 12 palabras se ordena como un prompt (salvo un tono propio para esa app)
@@ -404,6 +440,7 @@ final class VoiceController: ObservableObject {
     private func complete(_ text:String,id:UUID) {
         guard sessionID==id else{return}
         draft=text;phase = .draft;message="";audio=nil
+        if retryingSaved { saved=nil;retryingSaved=false }
         remember(text,id:id,kind:purpose == .summary ? "summary":purpose == .command ? "edit":purpose == .file ? "file":"dictation")
         if purpose != .file && purpose != .summary && snapshot.autoPaste{insertDraft()}
     }
@@ -428,7 +465,7 @@ final class VoiceController: ObservableObject {
             let enter = spokenSend ?? (snapshot.autoEnter && !protectedTerminal && !noisy)
             Sender.quickSend(text,enter:enter,confirmEnter:loose){[weak self] result in
                 guard let self,self.sessionID==id else{return}
-                if case .failure(let e)=result{Sender.copy(text);self.log("envío rápido: "+e.localizedDescription)}
+                if case .failure(let e)=result{self.notDelivered(text,e,route:"envío rápido");return}
                 if self.draft==text{self.draft="";self.raw="";self.phase = .idle}
                 self.onDelivered?(text)
             }
@@ -440,28 +477,48 @@ final class VoiceController: ObservableObject {
                 if self.draft==text{self.draft="";self.raw="";self.phase = .idle}else{self.phase = .draft;self.message=T.s("The previous version was inserted. Your edited draft is kept.","Se ha insertado la versión anterior. Se conserva el borrador editado.")}
                 if self.snapshot.autoEnter && self.snapshot.guardTerminal && Sender.isTerminal(target){self.message=T.s("Pasted without Enter in a protected terminal/editor. Submit it manually.","Pegado sin Intro en un terminal/editor protegido. Envíalo manualmente.")}
                 self.onDelivered?(text)
-            case .failure(let error):
-                // sin «Borrador listo» colgado: el texto queda en el historial y en el portapapeles para pegarlo a mano
-                if !(error is CancellationError) { Sender.copy(text);self.log("envío: "+error.localizedDescription) }
-                self.draft="";self.raw="";self.phase = .idle;self.message=""}
+            case .failure(let error):self.notDelivered(text,error,route:"envío")}
         }
+    }
+    /// No ha llegado al chat (los dos caminos): no cuenta como enviado. Sin «Borrador listo» colgado: el texto queda en el
+    /// historial y en el portapapeles para pegarlo a mano; un borrador editado entretanto se conserva. Cancelar no copia ni avisa.
+    private func notDelivered(_ text:String,_ error:Error,route:String) {
+        let cancelled=error is CancellationError
+        if !cancelled { copyText(text);log(route+": "+error.localizedDescription) }
+        if draft==text{draft="";raw=""}
+        phase = .idle;message=""
+        if !cancelled { onUndelivered?(text) }
     }
     func copyDraft(){guard !draft.isEmpty else{return};Sender.copy(draft);message=T.s("Copied. The draft remains available.","Copiado. El borrador sigue disponible.")}
     func useOriginal(){guard !active,!raw.isEmpty else{return};draft=purpose == .command ? target?.selectedText ?? "":raw;phase = .draft;if let id=sessionID{remember(draft,id:id,kind:"original")};message=T.s("Original transcript selected. Review before inserting.","Transcripción original seleccionada. Revísala antes de insertar.")}
-    func retry(){guard !active,sessionID != nil else{return};snapshot=preferences;message="";let id=UUID();sessionID=id;recordedID=nil;if !raw.isEmpty{process(raw,id:id)}else{transcribe(id:id)}}
+    func retry(){
+        guard !active else{return}
+        // lo que acaba de fallar en esta sesión (limpieza, resumen o edición) va primero; si no, la grabación guardada
+        if let saved,phase != .failed || !canRetrySession{retrySaved(saved);return}
+        guard sessionID != nil else{return}
+        snapshot=preferences;message="";let id=UUID();sessionID=id;recordedID=nil;if !raw.isEmpty{process(raw,id:id)}else{transcribe(id:id)}
+    }
+    /// Con la clave y los ajustes de ahora, y sin destino, como un archivo importado: el texto queda en borrador y nunca se
+    /// pega ni se envía en el chat antiguo.
+    private func retrySaved(_ recording:SavedRecording){
+        if !draft.isEmpty{if recordedID == nil{remember(draft,id:UUID(),kind:"draft")};cancel()}
+        audio=recording.audio;filename=recording.filename;source=recording.source;capturedBundle=nil;purpose = .file;target=nil;loose=false;raw="";partial="";message="";snapshot=preferences
+        let id=UUID();sessionID=id;recordedID=nil;retryingSaved=true;transcribe(id:id)
+    }
     func discardDraft(){cancel()}
-    func shutdown(){sessionID=nil;operation?.cancel();operation=nil;recorder.cancel();apple?.cancel();apple=nil;audio=nil;level=0;target=nil;persistDraft()}
+    func deleteSavedRecording(){guard !active else{return};saved=nil}
+    func shutdown(){saved=nil;retryingSaved=false;sessionID=nil;operation?.cancel();operation=nil;recorder.cancel();apple?.cancel();apple=nil;audio=nil;level=0;target=nil;persistDraft()}
     func pasteLast(){guard let record=history.first else{message=T.s("No previous transcript.","No hay transcripción anterior.");return};Sender.send(record.text,enter:false){[weak self] result in if case .failure(let e)=result{self?.message=e.localizedDescription}}}
     func importFile(_ url:URL){
         guard !active,draft.isEmpty,audio == nil else{message=T.s("Finish the current recording or draft first.","Termina primero la grabación o el borrador actual.");return}
         guard !key().isEmpty else{fail(VoiceServiceError.missingKey.localizedDescription);return}
         do{audio=try VoiceAudioFile.read(url)}catch{fail(error.localizedDescription);return}
-        filename=url.lastPathComponent;source=url.lastPathComponent;capturedBundle=nil;purpose = .file;target=nil;raw="";snapshot=preferences;let id=UUID();sessionID=id;recordedID=nil;transcribe(id:id)
+        filename=url.lastPathComponent;source=url.lastPathComponent;capturedBundle=nil;purpose = .file;target=nil;raw="";snapshot=preferences;let id=UUID();sessionID=id;recordedID=nil;retryingSaved=false;transcribe(id:id)
     }
     func summarize(_ record:VoiceRecord){
         guard !active,draft.isEmpty,audio == nil else{message=T.s("Finish the current draft first.","Termina primero el borrador actual.");return}
         guard !key().isEmpty else{fail(VoiceServiceError.missingKey.localizedDescription);return}
-        let id=UUID();sessionID=id;target=nil;source=record.source;capturedBundle=nil;purpose = .summary;snapshot=preferences;recordedID=nil;process(record.text,id:id)
+        let id=UUID();sessionID=id;target=nil;source=record.source;capturedBundle=nil;purpose = .summary;snapshot=preferences;recordedID=nil;retryingSaved=false;process(record.text,id:id)
     }
 
     func removeHistory(_ id:UUID){history.removeAll{$0.id==id};persistHistory()}
@@ -472,13 +529,15 @@ final class VoiceController: ObservableObject {
         let file=storage.folder.appendingPathComponent("voice.log")
         if let h=try? FileHandle(forWritingTo:file){h.seekToEndOfFile();h.write(Data(line.utf8));try? h.close()}else{try? Data(line.utf8).write(to:file)}
     }
-    private func fail(_ text:String){
-        phase = .failed;level=0;message=text
+    private func fail(_ text:String,recordingSaved:Bool=false){
+        phase = .failed;level=0
+        message=recordingSaved ? text+" "+T.s("The recording is saved: retry it in the Voice window.","La grabación está guardada: reinténtalo en la ventana de Voz."):text
         // solo el motivo, nunca lo dictado: en Application Support/Agent Deck/voice.log («fallo:» lo cuenta Diagnóstico)
         log("fallo: "+text)
-        // el aviso no se queda para siempre: a los 6 s vuelve a reposo; lo dictado queda en el historial
+        // el aviso no se queda para siempre: a los 6 s vuelve a reposo; lo dictado queda en el historial y la grabación
+        // que no se pudo transcribir sigue guardada aparte
         let failedSession=sessionID
-        DispatchQueue.main.asyncAfter(deadline:.now()+6){[weak self] in
+        DispatchQueue.main.asyncAfter(deadline:.now()+failureReset){[weak self] in
             guard let self,self.phase == .failed,self.sessionID==failedSession else{return}
             if !self.draft.isEmpty{if self.recordedID == nil{self.remember(self.draft,id:UUID(),kind:"draft")};self.draft=""}
             self.raw="";self.audio=nil;self.message="";self.phase = .idle

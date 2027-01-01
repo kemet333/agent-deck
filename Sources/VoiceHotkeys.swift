@@ -12,7 +12,11 @@ final class VoiceHotkeys {
     private var command=false,ownsFn=false,suppressEscapeUp=false
     private var revision=0
     private let voice: VoiceController
-    var hasTap: Bool { tap != nil }
+    /// Hay tap, aunque el sistema lo haya desactivado (por ejemplo, al quitar Accesibilidad).
+    var tapExists: Bool { tap != nil }
+    /// La tecla escucha de verdad: hay tap y sigue activo.
+    var hasTap: Bool { tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false }
+    private static var missingPermission: String { T.s("Accessibility permission is missing. Once you allow it, the talk key turns on by itself a few seconds later. The Dictate button works without this shortcut.","Falta el permiso de Accesibilidad. Cuando lo des, la tecla para hablar se activa sola unos segundos después. El botón Dictar funciona sin este atajo.") }
     init(voice:VoiceController){self.voice=voice}
     func install(){
         voice.stillWanted={[weak self] in guard let self else{return false};return self.gesture.state == .holding || self.gesture.state == .locked}
@@ -32,7 +36,7 @@ final class VoiceHotkeys {
             return consumed ? nil:Unmanaged.passUnretained(event)
         }
         guard let port=CGEvent.tapCreate(tap:.cgSessionEventTap,place:.headInsertEventTap,options:.defaultTap,eventsOfInterest:CGEventMask(mask),callback:callback,userInfo:Unmanaged.passUnretained(self).toOpaque()) else{
-            voice.shortcutStatus=T.s("Allow Accessibility, then reopen Voice to activate Fn. The Dictate button works without this shortcut.","Permite Accesibilidad y vuelve a abrir Voz para activar Fn. El botón Dictar funciona sin este atajo.");return
+            voice.shortcutStatus=Self.missingPermission;return
         }
         tap=port;runSource=CFMachPortCreateRunLoopSource(kCFAllocatorDefault,port,0)
         if let runSource{CFRunLoopAddSource(CFRunLoopGetMain(),runSource,.commonModes)}
@@ -42,11 +46,23 @@ final class VoiceHotkeys {
             : T.s("\(key.name) ready · hold to talk, double-tap for hands-free","\(key.name) lista · mantener para hablar, doble toque para manos libres")
     }
     func uninstall(){
+        dropTap()
+        if let local{NSEvent.removeMonitor(local)};local=nil
+    }
+    /// Se ha quitado Accesibilidad: fuera el tap, y se dice por qué. Escape sigue valiendo en las ventanas de Agent Bar.
+    func retire(){
+        let held=gesture.state == .holding || gesture.state == .locked
+        dropTap()
+        // sin tap ya no llegará el «soltar» de la tecla: se termina lo que ella empezó, para no dejar el micro abierto
+        if held{voice.stop()}
+        voice.shortcutStatus=Self.missingPermission
+    }
+    private func dropTap(){
         revision+=1;delayed?.cancel();delayed=nil;_ = gesture.cancel();ownsFn=false
         if let runSource{CFRunLoopRemoveSource(CFRunLoopGetMain(),runSource,.commonModes)}
         if let tap{CGEvent.tapEnable(tap:tap,enable:false);CFMachPortInvalidate(tap)}
         runSource=nil;tap=nil
-        if let local{NSEvent.removeMonitor(local)};local=nil
+        voice.dropPrewarm() // lo grabado por adelantado, si la tecla estaba bajando justo ahora
     }
     private func cancel(){revision+=1;delayed?.cancel();_ = gesture.cancel();if voice.active{voice.cancel()};voice.dropPrewarm()}
     private func apply(_ actions:[FnGesture.Action]){
@@ -69,7 +85,7 @@ final class VoiceHotkeys {
             if ownsFn,voice.preferences.talkKey.kind == .modifier {ownsFn=false;delayed?.cancel();apply(gesture.cancel())}
             return false
         }
-        if type == .tapDisabledByUserInput{cancel();voice.shortcutStatus=T.s("The system disabled Fn. Reopen Voice to enable it again.","El sistema ha desactivado Fn. Vuelve a abrir Voz para reactivarlo.");return false}
+        if type == .tapDisabledByUserInput{cancel();voice.shortcutStatus=T.s("The system turned off the talk key. With Accessibility allowed, it turns back on by itself a few seconds later.","El sistema ha desactivado la tecla para hablar. Con el permiso de Accesibilidad dado, se activa sola unos segundos después.");return false}
         let code=event.getIntegerValueField(.keyboardEventKeycode)
         if type == .keyUp,code==53,suppressEscapeUp{suppressEscapeUp=false;return true}
         if type == .keyDown,code==53,(voice.active || gesture.state == .holding || gesture.state == .locked){cancel();suppressEscapeUp=true;return true}

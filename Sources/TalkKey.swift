@@ -1,5 +1,28 @@
 import Foundation
 
+/// Los atajos ⌃⌥… se instalan al arrancar; si entonces faltaba Accesibilidad, hay que volver a instalarlos al darla.
+/// Dice que sí únicamente al pasar de «sin permiso» a «con permiso».
+struct ShortcutGate {
+    private var granted: Bool
+    init(granted: Bool) { self.granted = granted }
+    mutating func update(granted now: Bool) -> Bool {
+        defer { granted = now }
+        return now && !granted
+    }
+}
+
+/// Qué hacer con la tecla para hablar en cada vuelta del temporizador. Si se quita Accesibilidad con la app abierta, el tap
+/// sigue existiendo pero ya no oye nada: hay que retirarlo y crear otro cuando vuelva el permiso.
+enum TalkKeyWatch {
+    enum Action: Equatable { case nothing, install, retire }
+    static func action(granted: Bool, keyOn: Bool, hasTap: Bool, tapActive: Bool, voiceBusy: Bool) -> Action {
+        // también con la voz en uso: un tap sin permiso puede estorbar al teclado
+        guard granted else { return hasTap ? .retire : .nothing }
+        guard keyOn, !voiceBusy else { return .nothing }
+        return hasTap && tapActive ? .nothing : .install
+    }
+}
+
 /// La tecla para hablar (0.20). Fn por defecto; pero el Fn de muchos teclados de fuera (Aula F75, Keychron…) lo
 /// resuelve el propio teclado y nunca llega al Mac, así que se puede elegir otra: una tecla modificadora de un lado
 /// (⌥ derecha, ⌘ derecha, ⌃ derecha, ⇧ derecha…) o una tecla sin uso al escribir (F1–F20, Inicio, Fin…).

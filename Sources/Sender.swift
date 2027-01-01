@@ -185,21 +185,25 @@ enum Sender {
         quickSend(text,enter:enter,completion:completion)
     }
     static func quickSend(_ text:String,enter:Bool,confirmEnter:Bool = false,completion:((Result<Void,Error>)->Void)? = nil) {
-        guard accessibilityGranted(prompt:true) else { completion?(.failure(VoiceServiceError(message:T.s("Allow Accessibility so Agent Bar can type into the chat.","Permite Accesibilidad para que Agent Bar pueda escribir en el chat."))));return }
-        guard let paste=PasteSession.start(text,concealed:false) else { completion?(.failure(VoiceServiceError(message:T.s("Could not write the clipboard. Nothing was pasted.","No se ha podido escribir el portapapeles. No se ha pegado nada."))));return }
+        func fail(_ notice:(en:String,es:String)) { completion?(.failure(VoiceServiceError(message:T.s(notice.en,notice.es)))) }
+        guard accessibilityGranted(prompt:true) else { fail(PasteTiming.noPermission);return }
+        guard let paste=PasteSession.start(text,concealed:false) else { fail(PasteTiming.noClipboard);return }
         // El pegado va a la app activa; el panel no activa Agent Deck, así que el chat sigue delante.
         // un texto largo tarda más en entrar en el chat: el Intro espera en proporción (antes, 0,12 s fijos, y un dictado
         // de minuto y medio se quedaba sin enviar, 09/11)
         let enterDelay=min(0.9,0.12+Double(text.count)/1500)
         DispatchQueue.main.asyncAfter(deadline:.now()+0.05){
             paste.markTapped()
-            tap(keyV,flags:.maskCommand)
+            let pressed=tap(keyV,flags:.maskCommand)
             // el Intro, cuando el chat ya ha cogido el texto: con un tiempo fijo, en un chat lento caía antes que el texto
             // (en un campo vacío) y no se enviaba nada (11/11). Si lo leyó antes un gestor de portapapeles, el tiempo de siempre.
-            paste.whenRead{ read in
+            let afterPaste:@MainActor (Bool)->Void = { read in
+                // sin ⌘V o sin nadie que lea el texto no cuenta como enviado: se dice y no se pulsa Intro. El portapapeles
+                // se devuelve igual que siempre: un chat lento aún puede leerlo hasta 8 s después
+                if let notice=PasteTiming.outcome(pressed:pressed,read:read).notice { paste.restoreWhenRead(settle:0.3);fail(notice);return }
                 let wait = paste.readBeforeTap ? enterDelay : max(0.12,enterDelay-0.05)
                 @MainActor func finish(){ paste.restoreWhenRead(settle:0.3);DispatchQueue.main.asyncAfter(deadline:.now()+0.3){ completion?(.success(())) } }
-                guard enter, read else { if enter { NSLog("Agent Bar: el chat no cogió el texto en 3 s; no se pulsa Intro") };finish();return }
+                guard enter else { finish();return }
                 DispatchQueue.main.asyncAfter(deadline:.now()+wait){
                     tap(keyReturn,flags:[])
                     // en apps que no dejan ver su campo (Claude, Electron) no se puede comprobar si el Intro entró: un segundo Intro
@@ -207,6 +211,7 @@ enum Sender {
                     if confirmEnter { DispatchQueue.main.asyncAfter(deadline:.now()+0.45){ tap(keyReturn,flags:[]);finish() } } else { finish() }
                 }
             }
+            if pressed { paste.whenRead(afterPaste) } else { afterPaste(false) }
         }
     }
     static func deliver(_ text:String,to target:TextTarget,enter:Bool,method:VoiceInsertion = .paste,guardTerminal:Bool = false,verifyBeforeEnter:Bool = true,allow:@escaping()->Bool = {true},completion:@escaping(Result<Void,Error>)->Void) {
