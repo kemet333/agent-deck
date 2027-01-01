@@ -73,6 +73,13 @@ struct VoiceChecks {
         check("paste restore never before Enter",at(PasteTiming.restoreAt(tap:t0,firstRead:t0.addingTimeInterval(0.05),settle:0.9),0.9))
         check("paste restore waits up to 8 s when nobody read it",at(PasteTiming.restoreAt(tap:t0,firstRead:nil,settle:0.6),8))
         check("paste restore with an early clipboard manager read keeps a wide margin",at(PasteTiming.restoreAt(tap:t0,firstRead:t0.addingTimeInterval(-0.5),settle:0.6),3))
+        // una tecla que no llega al chat no se da por hecha: lo dice en una línea de la barra (solo la decisión y los textos)
+        check("quick paste read by the chat is delivered",PasteTiming.outcome(pressed:true,read:true) == .delivered && PasteTiming.Outcome.delivered.notice == nil)
+        let unread=PasteTiming.Outcome.unread.notice,notPressed=PasteTiming.Outcome.notPressed.notice
+        check("quick paste nobody read is not delivered",PasteTiming.outcome(pressed:true,read:false) == .unread && unread?.en == "Not typed: click in the chat" && unread?.es == "No escrito: haz clic en el chat")
+        check("quick paste without ⌘V is not delivered",[true,false].allSatisfy{PasteTiming.outcome(pressed:false,read:$0) == .notPressed} && notPressed != nil)
+        let notices:[(en:String,es:String)?]=[unread,notPressed,PasteTiming.noPermission,PasteTiming.noClipboard]
+        check("quick paste notices fit in 34 characters in both languages",notices.allSatisfy{n in n.map{[$0.en,$0.es].allSatisfy{!$0.isEmpty && $0.count<=34}} ?? false})
         // tecla para hablar (0.20): el Fn de teclados como el Aula F75 no llega al Mac; se elige otra
         let ro=TalkKey.rightOption
         check("right Option down is seen by its own side bit",ro.modifierDown(eventCode:61,flags:0x80000|0x40)==true)

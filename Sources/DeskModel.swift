@@ -510,22 +510,27 @@ final class DeskStore: ObservableObject {
             if step.wait > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + step.wait, execute: pressIt) } else { pressIt() }
             return
         }
-        let run = { [weak self] in
-            Sender.send(step.text, enter: enter) { result in
-                switch result {
-                case .success:
-                    let f = DateFormatter(); f.dateFormat = "HH:mm"; self?.lastSent = "\(f.string(from: Date())) · \(step.text)"
-                    if steps.count == 1 { self?.markDone() }
-                    if steps.count > 1 {
-                        self?.flashNote(T.s("Step sent · \(steps.count - 1) to go", "Paso enviado · quedan \(steps.count - 1)"))
-                        // Claude Code pone en cola lo que llega mientras trabaja: el siguiente paso, al poco
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.sendSteps(Array(steps.dropFirst()), enter: enter, apps: apps) }
-                    }
-                case .failure(let error): self?.voice.note(error.localizedDescription)
+        let run: () -> Void = { [weak self] in
+            self?.sendOrTell(step.text, enter: enter) {
+                let f = DateFormatter(); f.dateFormat = "HH:mm"; self?.lastSent = "\(f.string(from: Date())) · \(step.text)"
+                if steps.count == 1 { self?.markDone() }
+                if steps.count > 1 {
+                    self?.flashNote(T.s("Step sent · \(steps.count - 1) to go", "Paso enviado · quedan \(steps.count - 1)"))
+                    // Claude Code pone en cola lo que llega mientras trabaja: el siguiente paso, al poco
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.sendSteps(Array(steps.dropFirst()), enter: enter, apps: apps) }
                 }
             }
         }
         if step.wait > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + step.wait, execute: run) } else { run() }
+    }
+    /// Escribe en el chat; `sent` solo si llegó. Si no, la barra dice por qué (los pasos que queden no se mandan).
+    private func sendOrTell(_ text: String, enter: Bool, sent: @escaping () -> Void = {}) {
+        Sender.send(text, enter: enter) { [weak self] result in
+            switch result {
+            case .success: sent()
+            case .failure(let error): self?.flashNote(error.localizedDescription, for: 5)
+            }
+        }
     }
 
     func press(hotkey: Int) {
@@ -749,7 +754,7 @@ final class DeskStore: ObservableObject {
             guard let sel, !sel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { self.flashNote(T.s("Select some text first", "Selecciona antes un texto")); return }
             let clip = String(sel.prefix(12_000))
             let prompt = T.s("Explain this in two lines and tell me what to do:\n\n```\n\(clip)\n```", "Explícame esto en dos líneas y dime qué hacer:\n\n```\n\(clip)\n```")
-            self.inAIChat(from: front) { Sender.send(prompt, enter: true) }
+            self.inAIChat(from: front) { self.sendOrTell(prompt, enter: true) }
         }
     }
 
@@ -766,7 +771,7 @@ final class DeskStore: ObservableObject {
                 guard let self, pb.changeCount != before, pb.data(forType: .png) != nil || pb.data(forType: .tiff) != nil else { return }
                 self.inAIChat(from: front) {
                     Sender.tap(Sender.keyV, flags: .maskCommand) // la imagen
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { Sender.send(T.s("What's wrong here?", "¿Qué falla aquí?"), enter: true) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { self.sendOrTell(T.s("What's wrong here?", "¿Qué falla aquí?"), enter: true) }
                 }
             }
         }
@@ -944,9 +949,10 @@ final class DeskStore: ObservableObject {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { paste(tries + 1) }; return
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + (app == nil ? 0.05 : 0.2)) {
-                Sender.send(t, enter: true)
-                let f = DateFormatter(); f.dateFormat = "HH:mm"
-                self.lastSent = "\(f.string(from: Date())) · \(t)"
+                self.sendOrTell(t, enter: true) {
+                    let f = DateFormatter(); f.dateFormat = "HH:mm"
+                    self.lastSent = "\(f.string(from: Date())) · \(t)"
+                }
             }
         }
         paste(0)
